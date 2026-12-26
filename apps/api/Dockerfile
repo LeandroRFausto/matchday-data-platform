@@ -8,13 +8,13 @@ WORKDIR /app
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-COPY pyproject.toml README.md .python-version ./
+COPY pyproject.toml uv.lock README.md .python-version ./
 COPY contracts ./contracts
 COPY ingestion ./ingestion
 COPY mlops ./mlops
 COPY apps ./apps
 
-RUN uv sync --no-dev --extra apps
+RUN uv sync --frozen --no-dev --extra apps
 
 EXPOSE 8080
 

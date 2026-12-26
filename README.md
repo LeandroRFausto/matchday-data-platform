@@ -77,8 +77,8 @@ Documentação arquitetural completa (5 ADRs — incluindo decisão *Sofascore v
 | **Cloud Storage (GCS)** | 3 buckets dedicados (`raw`, `dlq`, `artifacts`) com **Uniform Bucket-Level Access (UBLA)**, `public_access_prevention = "enforced"` e **Lifecycle FinOps** (`30d -> NEARLINE`, `90d -> DELETE` em `raw`; `60d -> DELETE` em `dlq`). |
 | **Pub/Sub & Dataflow (Apache Beam)** | Tópico `matchday-ticket-events` + **Dead-Letter Topic (DLT)** nativo (`matchday-ticket-events-dlq`, `max_delivery_attempts = 5`), retry exponencial, consumidor **At-Least-Once** e **job streaming real executado no Dataflow (`matchday-ticket-streaming-rj`, `DataflowRunner` + Streaming Engine + `sa-matchday-ingestion`)** com `TaggedOutput` DLQ (`WriteToPubSub`) e `WriteToBigQuery(STREAMING_INSERTS)` + `drain` controlado. |
 | **Firestore Native** | Camada de **Serving OLTP de baixa latência** (`(default)` em `us-central1`) sincronizada a partir da Gold (`rj_clubs_standings`, `athletes_stats`, `matchday_occupancy`), desacoplando o tráfego de milhares de torcedores do App Mobile das consultas OLAP do BigQuery. |
-| **Cloud Run & Artifact Registry** | **Cloud Run Job `matchday-batch-ingestion`** provisionado via Terraform e validado ao vivo (`matchday-batch-ingestion-jc8n2`, rodando com `sa-matchday-ingestion`), além dos containers Docker (`python:3.12-slim` + `uv`) para **FastAPI** e **Streamlit** configurados para **scale-to-zero** (`min-instances = 0`), com repositório `matchday-apps` no Artifact Registry e *cleanup policy* retendo as 3 versões mais recentes. |
-| **Cloud Workflows & Cloud Scheduler** | 2 Workflows serverless (`matchday-daily-etl` e `matchday-weekly-injury-mlops`) com `retry` exponencial, validação de SLOs, `sys.log` estruturado e 2 Cloud Schedulers autenticados por OAuth (`PAUSED` em dev por FinOps) — substituindo o custo fixo de Cloud Composer 24/7. |
+| **Cloud Run & Artifact Registry** | **Cloud Run Job `matchday-batch-ingestion`** (`matchday-batch-ingestion-jc8n2`) + **2 serviços Cloud Run reais (`min-instances = 0`, `sa-matchday-apps`)**: **FastAPI** (`matchday-club-api`, `/docs` lendo Firestore) e **Streamlit** (`matchday-dashboard`, 4 abas + LGPD), empacotados via **Cloud Build** no Artifact Registry `matchday-apps` (*cleanup policy* mantendo 3 versões). |
+| **Cloud Workflows, Scheduler & Composer 3** | 2 Workflows serverless (`matchday-daily-etl` e `matchday-weekly-injury-mlops`) + 2 Cloud Schedulers (`PAUSED` em dev por FinOps) + **validação real em Cloud Composer 3 (`composer-3-airflow-2.11.1`)** executando a DAG nativa GCP `matchday_composer_gcp_native` (`CloudRunExecuteJobOperator` → `WorkflowsCreateExecutionOperator` → `BigQueryCheckOperator`, `4/4 tasks success` em `2m14s`, ambiente efêmero removido pós-validação por FinOps). |
 | **Data Catalog / Dataplex (LGPD)** | Taxonomia `Matchday LGPD Saude dev` (`FINE_GRAINED_ACCESS_CONTROL`) com **3 Policy Tags** (`PII_CPF`, `PII_EMAIL`, `MEDICO_RESTRITO`) aplicadas diretamente nas colunas do BigQuery via `dbt` (`persist_docs`), bloco IaC parametrizado para **BigQuery Data Policies (DDM)** sob GCP Organization + view mascarada `gold.vw_socio_torcedor_masked` (`SHA-256` + máscara de e-mail). |
 | **IAM, Secret Manager & FinOps** | **5 Service Accounts segregadas** (Privilégio Mínimo, **0 chaves JSON estáticas**), **Secret Manager** (`football-data-api-key`, `alert-webhook-url`), **Workload Identity Federation (WIF)** no CD, Cloud Logging e **Billing Budget Alert** mensal (50% / 80% / 100%). |
 
@@ -133,13 +133,18 @@ Goleiros titulares (`Fábio`, `Agustín Rossi`, `Léo Jardim`) preservados 100% 
   - **Botafogo FR — Mateo Ponte:** `70,5% risco` | Shapley: `nivel_fadiga_ck (+0.309)`, `lesoes_previas_sem_leakage (+0.104)`
   - **CR Flamengo — Léo Pereira:** `70,5% risco` | Shapley: `nivel_fadiga_ck (+0.290)`, `lesoes_previas_sem_leakage (+0.105)`
 
-### Orquestração Serverless & FinOps Auditado
+### Orquestração (Cloud Workflows + Cloud Composer 3), Data Apps & FinOps Auditado
 
+- **Data Apps em Produção no Cloud Run (`min_instance_count = 0`, R\$ 0,00 ocioso):**
+  - **Streamlit Dashboard:** `https://matchday-dashboard-dzqqlz2p4a-uc.a.run.app` (`HTTP 200`)
+  - **FastAPI Swagger (Firestore Native):** `https://matchday-club-api-dzqqlz2p4a-uc.a.run.app/docs` (`HTTP 200`)
+- **Cloud Composer 3 (`composer-3-airflow-2.11.1`) validado ao vivo (`manual__2026-12-26T15:49:03+00:00`):**
+  - DAG `matchday_composer_gcp_native`: **`4/4 tasks success`** (`execute_cloud_run_batch_ingestion` → `run_workflow_daily_etl_audit` → `run_workflow_weekly_injury_mlops` → `verify_gold_injury_predictions_slo`) em `2m14s` — destruído após validação por disciplina FinOps.
 - **Cloud Workflows executados ao vivo (`us-central1`):**
   - `matchday-daily-etl` (`1,52s`): `SUCCEEDED` · `status: HEALTHY` (`140` partidas RJ, `88` versões SCD2, `646` registros de desempenho, `30` setores matchday).
-  - `matchday-weekly-injury-mlops` (`2,36s`): `SUCCEEDED` · `online_endpoints_active: 0` · `38` avaliados (`2` ALTO).
-- **Consumo BigQuery acumulado em 30 dias (`gold.vw_bq_finops_jobs`):** `324` jobs executados = **`82,73 GiB`** processados (**R\$ 0,00** dentro do Free Tier permanente de `1 TiB/mês`; custo bruto on-demand equivalente: US\$ 0,50).
-- **Recursos ativos 24/7:** `0` Vertex AI Endpoints, `0` Cloud Run com `min-instances > 0`, `0` Dataflow ativos, `0` Composer/GKE e `2/2` Cloud Schedulers em estado `PAUSED` em dev.
+  - `matchday-weekly-injury-mlops` (`2,36s`): `SUCCEEDED` · `online_endpoints_active: 0` · `46` avaliados (`2` ALTO).
+- **Consumo BigQuery acumulado em 30 dias (`gold.vw_bq_finops_jobs`):** `324+` jobs executados = **`82,73 GiB`** processados (**R\$ 0,00** dentro do Free Tier permanente de `1 TiB/mês`; custo bruto on-demand equivalente: US\$ 0,50).
+- **Recursos ociosos 24/7 (pós-limpeza do Composer efêmero):** `0` Vertex AI Endpoints, `0` Cloud Run com `min-instances > 0`, `0` Dataflow ativos, `0` Composer/GKE e `2/2` Cloud Schedulers em estado `PAUSED` em dev.
 
 ### Evidências Visuais *(em breve)*
 

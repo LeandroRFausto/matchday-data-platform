@@ -55,6 +55,107 @@ resource "google_cloud_run_v2_job" "batch_ingestion" {
   depends_on = [google_project_service.apis]
 }
 
+resource "google_cloud_run_v2_service" "club_api" {
+  name                = "matchday-club-api"
+  location            = var.region
+  project             = var.project_id
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
+  labels              = merge(local.common_labels, { app = "fastapi" })
+
+  template {
+    service_account = google_service_account.apps.email
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 3
+    }
+
+    containers {
+      image = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.matchday_apps.repository_id}/club-api:latest"
+
+      ports {
+        container_port = 8080
+      }
+
+      env {
+        name  = "GCP_PROJECT_ID"
+        value = var.project_id
+      }
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "512Mi"
+        }
+        cpu_idle = true
+      }
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "club_api_public" {
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_service.club_api.name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+resource "google_cloud_run_v2_service" "dashboard" {
+  name                = "matchday-dashboard"
+  location            = var.region
+  project             = var.project_id
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
+  labels              = merge(local.common_labels, { app = "streamlit" })
+
+  template {
+    service_account = google_service_account.apps.email
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 2
+    }
+
+    containers {
+      image = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.matchday_apps.repository_id}/dashboard:latest"
+
+      ports {
+        container_port = 8080
+      }
+
+      env {
+        name  = "GCP_PROJECT_ID"
+        value = var.project_id
+      }
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "1Gi"
+        }
+        cpu_idle = true
+      }
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# Em prod o Streamlit deve ficar protegido por IAP/IAM interno (sem allUsers);
+# em dev liberamos acesso para demonstração instantânea na entrevista (consome apenas Gold + View Mascarada LGPD).
+resource "google_cloud_run_v2_service_iam_member" "dashboard_dev_demo" {
+  count    = var.environment == "dev" ? 1 : 0
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_service.dashboard.name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
 output "firestore_database" {
   value = {
     name        = google_firestore_database.default.name
@@ -66,5 +167,13 @@ output "firestore_database" {
 output "cloud_run_jobs" {
   value = {
     batch_ingestion = google_cloud_run_v2_job.batch_ingestion.name
+  }
+}
+
+output "cloud_run_urls" {
+  value = {
+    club_api_docs = "${google_cloud_run_v2_service.club_api.uri}/docs"
+    club_api      = google_cloud_run_v2_service.club_api.uri
+    dashboard     = google_cloud_run_v2_service.dashboard.uri
   }
 }
