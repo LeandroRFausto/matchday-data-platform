@@ -1,0 +1,15 @@
+.git/
+.venv/
+.pytest_cache/
+.ruff_cache/
+infra/
+warehouse/target/
+warehouse/logs/
+warehouse/dbt_packages/
+orchestration/
+docs/
+observability/
+tests/
+*.tfstate*
+*.tfvars
+tfplan
