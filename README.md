@@ -1,46 +1,228 @@
-# Matchday Data Platform (GCP — 4 Grandes do RJ)
+# Matchday Data Platform — Engenharia de Dados, MLOps & Data Apps (GCP · Futebol RJ)
 
-Plataforma end-to-end de **Engenharia de Dados, MLOps Serverless e Data Apps na Google Cloud Platform (GCP)** construída para o ecossistema dos **4 grandes clubes do Rio de Janeiro** (Flamengo, Vasco, Fluminense e Botafogo), unificando:
+Arquitetura end-to-end de **Engenharia de Dados, MLOps Serverless e Data Apps na Google Cloud Platform (GCP)** construída para o ecossistema dos **4 grandes clubes do Rio de Janeiro** (**CR Flamengo**, **CR Vasco da Gama**, **Fluminense FC** e **Botafogo FR**), integrando **APIs oficiais reais** (`football-data.org` + `StatsBomb Open Data`) a domínios proprietários de um clube profissional:
 
-- **Frente Esportiva (Performance, Scouting & Saúde do Atleta):** API REST oficial `football-data.org` (Brasileirão Série A `BSA`), event data real de alta granularidade (`StatsBomb Open Data` — `21.040` eventos com `xG`), telemetria GPS deduplicada (`QUALIFY ROW_NUMBER()` + `MERGE`), histórico de contratos e transferências em **SCD Type 2 (`dbt snapshot`)** e modelo de **Risco de Lesão Semanal** (`BigQuery ML` → **Vertex AI Model Registry `@champion`** + explicabilidade **Shapley**, `0` Online Endpoints 24/7).
-- **Frente de Negócios (Matchday, Bilheteria & Sócio-Torcedor):** ingestão streaming em tempo real via **Pub/Sub + Dead-Letter Topic + Apache Beam / Dataflow**, governança **LGPD (Policy Tags no Data Catalog + View Mascarada SHA-256)**, camada OLTP de baixa latência (**Firestore Native + FastAPI**) e painel executivo (**Streamlit** com `@st.cache_data(ttl=3600)`).
-
----
-
-## Status das 6 Fases (100% Executadas e Validadas na GCP)
-
-- [x] **Fase 1 — Fundação, IaC & Data Contracts:** Projeto GCP `matchday-data-platform-dev`, Terraform 100% IaC (5 Service Accounts Least Privilege, 0 chaves JSON, GCS com UBLA + lifecycle `30d Nearline -> 90d Delete`, Pub/Sub + DLT, BigQuery Medallion, Secret Manager, Artifact Registry, Budget Alert R\$ 50/mês) e motor YAML/Pydantic bloqueando Schema Drift (`fail_fast`).
-- [x] **Fase 2 — Ingestão Real (Batch & Streaming):** `football-data.org` (`4` clubes RJ, `145` atletas, `140` partidas, `4` linhas de classificação), `StatsBomb Open Data` (`5` partidas / `21.040` eventos `xG`), telemetria/médico/sócio-torcedor (`500` sócios RJ) + streaming Pub/Sub de **5 clássicos cariocas reais** (`250` recebidas → `240` válidas + `10` isoladas na DLQ) + drill real de Schema Drift (`distancia_metros -> dist_m`).
-- [x] **Fase 3 — Modelagem Medallion (`dbt-bigquery`), SCD Type 2 & LGPD:** `dbt build` (`PASS=63 WARN=0 ERROR=0`, `42` data tests + `1` unit test), backfill idempotente 2× (`PASS=8`, `0` duplicatas), **SCD Type 2** preservando jogos do 1º e 2º semestres (`4` renovações `RENOVADO_FAIXA_A` + `4` transferências simuladas de atletas de linha, goleiros intactos) e **3 Policy Tags LGPD** (`PII_CPF`, `PII_EMAIL`, `MEDICO_RESTRITO`) aplicadas no esquema do BigQuery + view mascarada `SHA-256`.
-- [x] **Fase 4 — MLOps Serverless (BigQuery ML + Vertex AI Model Registry):** Feature engineering anti-leakage (`LAG()` + split cronológico `SEQ`), comparativo honesto Baseline `LOGISTIC_REG` (`Recall 0.794`) vs. `BOOSTED_TREE_CLASSIFIER` (`Precision 0.329`, `F1 0.442`) registrado no **Vertex AI Model Registry (`matchday-injury-risk-model`)**, `0` Online Endpoints 24/7, explicabilidade **Shapley (`ML.EXPLAIN_PREDICT`)** em `gold.fct_previsao_risco_lesao` e notificador automático de risco ALTO.
-- [x] **Fase 5 — Data Apps & Serving Layer:** **Firestore Native** sincronizado da Gold (`4` clubes, `80` atletas, `5` clássicos), **FastAPI** com Swagger (`/docs`) lendo do Firestore em ms e **Streamlit** (`Matchday Intelligence Hub`) com 4 abas e toggle Dark/Light.
-- [x] **Fase 6 — Orquestração, CI/CD & Observabilidade:** **2 Cloud Workflows** (`matchday-daily-etl` e `matchday-weekly-injury-mlops`) + Cloud Schedulers (`PAUSED` em dev por FinOps), DAG **Apache Airflow** em Docker local (custo \$0), **GitHub Actions CI/CD** (com *manual gate* para `prod`), ADRs, Runbook e 2 RCAs reais.
+- **Frente Esportiva (Performance, Scouting & Saúde do Atleta):** calendário/classificação oficial do Brasileirão Série A (`BSA`), `21.040` eventos táticos reais (`xG`, coordenadas `x/y`), telemetria GPS deduplicada (`QUALIFY ROW_NUMBER()` + `MERGE` incremental idempotente), histórico de contratos e transferências em **SCD Type 2 (`dbt snapshot`)** e modelo de **Risco de Lesão Semanal** (`BigQuery ML` → **Vertex AI Model Registry `@champion`** + explicabilidade **Shapley**, `0` Online Endpoints 24/7).
+- **Frente de Negócios (Matchday, Bilheteria & Sócio-Torcedor):** streaming em tempo real de bilheteria e catraca em clássicos cariocas (**Pub/Sub + Dead-Letter Topic + Apache Beam / Dataflow**), governança **LGPD (Policy Tags no Data Catalog + View Mascarada SHA-256)**, camada OLTP de baixa latência (**Firestore Native + FastAPI**) e painel executivo (**Streamlit** com `@st.cache_data(ttl=3600)`).
 
 ---
 
-## Documentação & Operação
+## 1. Visão Arquitetural End-to-End
 
-- Arquitetura, Diagrama, ADRs e Matriz IAM: [docs/architecture.md](docs/architecture.md)
-- Guia Didático de Vertex AI & MLOps (Entrevista): [docs/mlops_vertex_walkthrough.md](docs/mlops_vertex_walkthrough.md)
-- Runbook Operacional (Triagem em 5 min): [observability/runbook.md](observability/runbook.md)
-- RCAs Reais Documentados: [rca_01_schema_drift_scouting.md](observability/rcas/rca_01_schema_drift_scouting.md) | [rca_02_matchday_spike_dlq.md](observability/rcas/rca_02_matchday_spike_dlq.md)
+```mermaid
+flowchart LR
+  subgraph Sources["Fontes (APIs Reais + Dominios Proprietarios RJ)"]
+    FD["football-data.org API v4\n(Brasileirao BSA Real)"]
+    SB["StatsBomb Open Data\n(21.040 Eventos Reais / xG)"]
+    CLUB["Telemetria GPS, Medico\n& Socio-Torcedor (4 Grandes RJ)"]
+    TKT["Bilheteria & Catraca\n(5 Classicos Cariocas Streaming)"]
+  end
 
-## Comandos Rápidos (`Makefile`)
+  subgraph Ingestion["Ingestao, Contratos & Streaming"]
+    CRJ["Batch Python + Pydantic\n(Schema Drift Fail-Fast)"]
+    GCS_RAW["GCS Raw / Landing\n(UBLA + Lifecycle 30d/90d)"]
+    GCS_DLQ["GCS DLQ\n(Quarentena & Auditoria)"]
+    PS["Pub/Sub Topic +\nDead-Letter Topic"]
+    BEAM["Pub/Sub Worker /\nDataflow Apache Beam"]
+  end
+
+  subgraph Warehouse["BigQuery Medallion + dbt + Governanca LGPD"]
+    RAW["BQ raw (10 tabelas)"]
+    SLV["BQ silver (QUALIFY + MERGE +\ndbt snapshot SCD2)"]
+    GLD["BQ gold (Star Schema +\nPolicy Tags LGPD + FinOps)"]
+  end
+
+  subgraph MLOps["MLOps Serverless (Vertex AI - Zero Endpoint 24/7)"]
+    FEAT["BQ ml (Features D+0\nLAG anti-leakage + Split SEQ)"]
+    BQML["BigQuery ML\n(Baseline LogReg vs XGBoost)"]
+    VAI["Vertex AI Model Registry\n(matchday-injury-risk-model @champion)"]
+    ALERT["Notificador Risco ALTO\n(Webhook / Auditoria GCS)"]
+  end
+
+  subgraph Serving["Data Apps, Serving OLTP & Orquestracao"]
+    FS["Firestore Native\n(Serving OLTP em ms)"]
+    API["FastAPI (Cloud Run)\n(App Oficial do Clube)"]
+    ST["Streamlit (Cloud Run + IAP)\n(Comissao Tecnica & Diretoria)"]
+    WF["Cloud Workflows + Scheduler\n(+ Apache Airflow Docker Local)"]
+  end
+
+  FD --> CRJ
+  SB --> CRJ
+  CLUB --> CRJ
+  CRJ -->|"Valido"| GCS_RAW --> RAW
+  CRJ -->|"Invalido / Schema Drift"| GCS_DLQ
+  TKT --> PS --> BEAM --> RAW
+  BEAM -->|"Payload Invalido"| GCS_DLQ
+
+  RAW -->|"dbt-bigquery"| SLV -->|"dbt-bigquery + SCD2"| GLD
+  GLD --> FEAT --> BQML --> VAI
+  VAI -->|"ML.EXPLAIN_PREDICT Batch"| GLD --> ALERT
+  GLD -->|"Sync Pos-Jogo"| FS --> API
+  GLD -->|"st.cache_data(3600)"| ST
+  WF -.->|"Orquestracao Serverless"| GLD
+```
+
+Documentação arquitetural completa (5 ADRs — incluindo decisão *Sofascore vs. APIs oficiais*, FinOps e Matriz IAM de Privilégio Mínimo): [docs/architecture.md](docs/architecture.md).
+
+---
+
+## 2. Stack Tecnológica & Features GCP Aplicadas
+
+### Google Cloud Platform (GCP)
+
+| Serviço GCP | Features & Recursos Aplicados no Projeto |
+| :--- | :--- |
+| **BigQuery & BigQuery ML** | Arquitetura Medallion (`raw`, `silver`, `gold`, `ml`), particionamento por data (`DATE`/`TIMESTAMP`), clusterização multi-coluna, `MERGE` incremental idempotente (janela D-3), deduplicação `QUALIFY ROW_NUMBER()`, funções analíticas (`LAG()`, `WINDOW`, `DENSE_RANK()`, `SAFE_DIVIDE`), `ML.DESCRIBE_DATA`, `LOGISTIC_REG` vs. `BOOSTED_TREE_CLASSIFIER` com split cronológico `SEQ`, `ML.EVALUATE`, `ML.CONFUSION_MATRIX`, `ML.EXPLAIN_PREDICT` (Shapley) e auditoria FinOps via `` `region-us`.INFORMATION_SCHEMA.JOBS_BY_PROJECT ``. |
+| **Vertex AI** | Registro nativo via `MODEL_REGISTRY = 'VERTEX_AI'` no **Vertex AI Model Registry** (`matchday-injury-risk-model`, região `us-central1`, alias `@champion`), inferência batch serverless semanal e **0 Online Endpoints 24/7** (FinOps estrito). |
+| **Cloud Storage (GCS)** | 3 buckets dedicados (`raw`, `dlq`, `artifacts`) com **Uniform Bucket-Level Access (UBLA)**, `public_access_prevention = "enforced"` e **Lifecycle FinOps** (`30d -> NEARLINE`, `90d -> DELETE` em `raw`; `60d -> DELETE` em `dlq`). |
+| **Pub/Sub & Dataflow (Apache Beam)** | Tópico `matchday-ticket-events` + **Dead-Letter Topic (DLT)** nativo (`matchday-ticket-events-dlq`, `max_delivery_attempts = 5`), retry exponencial, consumidor **At-Least-Once** com ACK pós-persistência e pipeline **Apache Beam** (`beam_pipeline.py`) com `FixedWindows(60s)`, `TaggedOutput` DLQ e `WriteToBigQuery(method="STORAGE_WRITE_API")` pronto para `DataflowRunner`. |
+| **Firestore Native** | Camada de **Serving OLTP de baixa latência** (`(default)` em `us-central1`) sincronizada a partir da Gold (`rj_clubs_standings`, `athletes_stats`, `matchday_occupancy`), desacoplando o tráfego de milhares de torcedores do App Mobile das consultas OLAP do BigQuery. |
+| **Cloud Run & Artifact Registry** | Containers Docker (`python:3.12-slim` + `uv`) para Cloud Run Job de ingestão, **FastAPI** e **Streamlit** configurados para **scale-to-zero** (`min-instances = 0`), com repositório Docker `matchday-apps` e *cleanup policy* retendo as 3 versões mais recentes. |
+| **Cloud Workflows & Cloud Scheduler** | 2 Workflows serverless (`matchday-daily-etl` e `matchday-weekly-injury-mlops`) com `retry` exponencial, validação de SLOs, `sys.log` estruturado e 2 Cloud Schedulers autenticados por OAuth (`PAUSED` em dev por FinOps) — substituindo o custo fixo de Cloud Composer 24/7. |
+| **Data Catalog / Dataplex (LGPD)** | Taxonomia `Matchday LGPD Saude dev` (`FINE_GRAINED_ACCESS_CONTROL`) com **3 Policy Tags** (`PII_CPF`, `PII_EMAIL`, `MEDICO_RESTRITO`) aplicadas diretamente nas colunas do BigQuery via `dbt` (`persist_docs`), bloco IaC parametrizado para **BigQuery Data Policies (DDM)** sob GCP Organization + view mascarada `gold.vw_socio_torcedor_masked` (`SHA-256` + máscara de e-mail). |
+| **IAM, Secret Manager & FinOps** | **5 Service Accounts segregadas** (Privilégio Mínimo, **0 chaves JSON estáticas**), **Secret Manager** (`football-data-api-key`, `alert-webhook-url`), **Workload Identity Federation (WIF)** no CD, Cloud Logging e **Billing Budget Alert** mensal (50% / 80% / 100%). |
+
+### Engenharia de Dados, Data Apps, Orquestração & CI/CD
+
+| Ferramenta | Papel no Projeto |
+| :--- | :--- |
+| **`dbt-bigquery` (v1.12)** | ELT unificado em `warehouse/` (`21` modelos, `1` snapshot SCD Type 2, `42` data tests + `1` unit test, `3` testes singulares de integridade, `persist_docs` aplicando descrições e Policy Tags no BigQuery). |
+| **Data Contracts (YAML + Pydantic v2)** | Motor declarativo em `contracts/` validando registros linha a linha (DLQ) e travando **Schema Drift** (`fail_fast`) antes de contaminar a camada Silver/Gold. |
+| **FastAPI + Uvicorn** | API REST assíncrona com schemas Pydantic, injeção de dependência testável (`TestClient`), Swagger automático (`/docs`) e leitura em ms no Firestore Native. |
+| **Streamlit + Plotly** | Painel interno *Matchday Intelligence Hub* (4 abas, toggle Light/Dark, `@st.cache_data(ttl=3600)` para FinOps e consumo exclusivo da Gold / view mascarada LGPD). |
+| **Apache Airflow (Docker Local)** | DAG E2E (`matchday_rj_e2e_pipeline`) compatível com Cloud Composer usando `TaskGroup`, `retry_exponential_backoff=True`, `execution_timeout`, `sla` e `on_failure_callback` (custo cloud \$0). |
+| **Terraform + GitHub Actions** | Infraestrutura 100% como código (`infra/terraform/`), CI automático em PR (`ruff`, `pytest`, `sqlfluff`/`dbt parse`, `terraform fmt/validate`) e CD (`dev` automático via WIF + *manual approval gate* `production`). |
+
+---
+
+## 3. Evidências Reais Executadas & Auditadas na GCP
+
+### Ingestão Real (Batch, Streaming & Drill de Schema Drift)
+
+| Fonte / Tabela (`raw.*`) | Tipo | Volume Auditado | Validação / Resiliência |
+| :--- | :--- | :--- | :--- |
+| `clubes_bsa` / `classificacao_bsa` / `partidas_bsa` | **API Oficial** (`football-data.org` v4 — `BSA`) | `4` clubes RJ · `145` atletas · `140` partidas | Secret Manager + retry exponencial `tenacity` + GCS Raw (`0` DLQ). |
+| `statsbomb_eventos` | **Dataset Oficial** (`StatsBomb Open Data`) | `5` partidas · `21.040` eventos (`xG`, `x/y`) | JSONs brutos salvos em GCS Raw + achatamento seguro `.get()` (`0` DLQ). |
+| `telemetria_partidas` | Proprietário ancorado aos jogos reais do RJ | `822` válidas (`726` pós-`QUALIFY`) + **`12` DLQ** (`1,44%`) | Duplicatas deduplicadas por `QUALIFY` + `MERGE`; drill `distancia_metros -> dist_m` bloqueado `fail_fast`. |
+| `bilheteria_eventos` | **Streaming Real** (`Pub/Sub` — 5 clássicos RJ) | `250` recebidas → **`240` BQ + `10` DLQ** (`4,0%`) | Preservação **At-Least-Once** comprovada (zero perda de mensagem antes do `ACK`). |
+| `socio_torcedor_crm` / `atletas_historico_medico` | Proprietário ancorado aos 4 grandes do RJ | `500` sócios RJ + `726` avaliações médicas | Policy Tags LGPD (`PII_CPF`, `PII_EMAIL`, `MEDICO_RESTRITO`) + view mascarada. |
+
+### Auditoria Histórica SCD Type 2 (`gold.dim_atleta` + `gold.fct_desempenho_partidas`)
+
+Goleiros titulares (`Fábio`, `Agustín Rossi`, `Léo Jardim`) preservados 100% em seus clubes reais; `dbt snapshot` (`80 -> 88` linhas) registrou **4 renovações contratuais** e **4 transferências simuladas de atletas de linha** preservando jogos do 1º e 2º semestres via Surrogate Key (`sk_atleta`):
+
+| Atleta (Posição) | 1º Semestre (`ATIVO`, `is_current=false`) | 2º Semestre (`is_current=true`) | Tipo de Evento SCD2 |
+| :--- | :--- | :--- | :--- |
+| Ayrton Lucas (`Defence`) | CR Flamengo (`7` jogos) | CR Flamengo (`9` jogos) | `RENOVADO_FAIXA_A` (+20%) |
+| Carlos Cuesta (`Defence`) | CR Vasco da Gama (`9` jogos) | CR Vasco da Gama (`7` jogos) | `RENOVADO_FAIXA_A` (+20%) |
+| Samuel Xavier (`Defence`) | Fluminense FC (`9` jogos) | Fluminense FC (`9` jogos) | `RENOVADO_FAIXA_A` (+20%) |
+| Vitinho (`Defence`) | Botafogo FR (`8` jogos) | Botafogo FR (`8` jogos) | `RENOVADO_FAIXA_A` (+20%) |
+| Emerson Royal (`Defence`) | CR Flamengo (`7` jogos) | CR Vasco da Gama (`9` jogos) | `TRANSFERENCIA_SIMULADA_SCD2` |
+| Igor Rabello (`Defence`) | Fluminense FC (`9` jogos) | CR Flamengo (`9` jogos) | `TRANSFERENCIA_SIMULADA_SCD2` |
+| José Rodríguez (`Defence`) | CR Vasco da Gama (`9` jogos) | Botafogo FR (`7` jogos) | `TRANSFERENCIA_SIMULADA_SCD2` |
+| Marçal (`Defence`) | Botafogo FR (`8` jogos) | CR Flamengo (`8` jogos) | `TRANSFERENCIA_SIMULADA_SCD2` |
+
+### MLOps Serverless — Comparativo de Modelos & Shapley (Holdout Cronológico 20%, Zero Leakage)
+
+| Modelo | Registry | Recall | Precision | F1-Score | ROC-AUC | Online Endpoints |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `baseline_logistic_reg` (`LOGISTIC_REG`) | BigQuery ML | **0.7941** | 0.2967 | 0.4320 | **0.4696** | `0` |
+| `xgb_champion_vertex` (`BOOSTED_TREE_CLASSIFIER`) | **Vertex AI Model Registry (`@champion`)** | 0.6765 | **0.3286** | **0.4423** | 0.4336 | **`0`** |
+
+- **Explicabilidade (`ML.EXPLAIN_PREDICT` → `gold.fct_previsao_risco_lesao`):** `38` atletas avaliados na rodada semanal (`2` `ALTO`, `34` `MODERADO`, `2` `BAIXO`):
+  - **Botafogo FR — Mateo Ponte:** `70,5% risco` | Shapley: `nivel_fadiga_ck (+0.309)`, `lesoes_previas_sem_leakage (+0.104)`
+  - **CR Flamengo — Léo Pereira:** `70,5% risco` | Shapley: `nivel_fadiga_ck (+0.290)`, `lesoes_previas_sem_leakage (+0.105)`
+
+### Orquestração Serverless & FinOps Auditado
+
+- **Cloud Workflows executados ao vivo (`us-central1`):**
+  - `matchday-daily-etl` (`1,52s`): `SUCCEEDED` · `status: HEALTHY` (`140` partidas RJ, `88` versões SCD2, `646` registros de desempenho, `30` setores matchday).
+  - `matchday-weekly-injury-mlops` (`2,36s`): `SUCCEEDED` · `online_endpoints_active: 0` · `38` avaliados (`2` ALTO).
+- **Consumo BigQuery acumulado em 30 dias (`gold.vw_bq_finops_jobs`):** `324` jobs executados = **`82,73 GiB`** processados (**R\$ 0,00** dentro do Free Tier permanente de `1 TiB/mês`; custo bruto on-demand equivalente: US\$ 0,50).
+- **Recursos ativos 24/7:** `0` Vertex AI Endpoints, `0` Cloud Run com `min-instances > 0`, `0` Dataflow ativos, `0` Composer/GKE e `2/2` Cloud Schedulers em estado `PAUSED` em dev.
+
+### Evidências Visuais *(em breve)*
+
+> Espaço reservado para screenshots da nuvem e dos Data Apps em `docs/assets/`:
+> - `docs/assets/streamlit_dashboard.png` — *Matchday Intelligence Hub (4 abas + Dark/Light Mode)*
+> - `docs/assets/vertex_model_registry.png` — *Modelo `matchday-injury-risk-model` no Vertex AI Model Registry (0 endpoints)*
+> - `docs/assets/bq_policy_tags_lgpd.png` — *Policy Tags `PII_CPF` e `PII_EMAIL` no esquema de `gold.dim_socio_torcedor`*
+> - `docs/assets/cloud_workflows_executions.png` — *Execuções `SUCCEEDED` de `matchday-daily-etl` e `matchday-weekly-injury-mlops`*
+
+---
+
+## 4. Segurança, Governança LGPD & Qualidade Validada
+
+- **IAM & Segredos:** 5 Service Accounts segregadas (`ingestion`, `transform`, `mlops`, `apps`, `workflows`) com **0 chaves JSON estáticas**; API Key armazenada exclusivamente no Secret Manager (`football-data-api-key`).
+- **LGPD:** 3 Policy Tags no Data Catalog (`PII_CPF`, `PII_EMAIL`, `MEDICO_RESTRITO`) persistidas no BigQuery + defesa em profundidade via `gold.vw_socio_torcedor_masked` (`TO_HEX(SHA256(cpf))` e máscara de e-mail).
+- **Qualidade Automatizada:**
+  - `dbt build`: **`PASS=63 WARN=0 ERROR=0`** (`42` data tests + `1` unit test + `3` testes singulares)
+  - `make dbt-backfill-drill`: **`PASS=8 WARN=0 ERROR=0`** (prova de idempotência 2× com `0` duplicatas)
+  - `pytest tests/ -v`: **`17/17 passed`** (`contracts`, `ingestion`, `mlops`, `api`, `orchestration`) + `ruff` limpo (`36` arquivos) + `terraform validate` OK.
+
+---
+
+## 5. Estrutura do Repositório
+
+| Diretório | Responsabilidade |
+| :--- | :--- |
+| `infra/terraform/` | IaC completo: 18 APIs GCP, 5 SAs Least Privilege, 3 buckets GCS (UBLA + Lifecycle), Pub/Sub + DLT, 4 datasets BQ, Policy Tags LGPD/DDM, Firestore Native, Secret Manager, Artifact Registry, 2 Cloud Workflows + 2 Cloud Schedulers e Billing Budget Alert. |
+| `contracts/` | Data Contracts declarativos YAML (`football_data_matches`, `statsbomb_events`, `telemetria_partidas`, `bilheteria_eventos`) + engine Pydantic com roteamento DLQ e bloqueio *fail-fast* de Schema Drift. |
+| `ingestion/` | Ingestão batch (`football-data.org` BSA, `StatsBomb Open Data`, simulador ancorado aos 4 grandes do RJ + `Dockerfile` Cloud Run Job) e streaming Matchday (produtor Pub/Sub, worker At-Least-Once e pipeline Apache Beam / Dataflow). |
+| `warehouse/` | Projeto `dbt-bigquery`: `staging` (`QUALIFY` + `MERGE` incremental + unit test), `snapshots` (`dim_atleta_snapshot` SCD Type 2), `intermediate` (`LAG()` / `WINDOW` / ACWR), `marts` (Esportivo, Negócios LGPD e FinOps `INFORMATION_SCHEMA`) e testes singulares. |
+| `mlops/` | Scripts SQL BigQuery ML (`01_build_features`, `02_train_and_register_models`, `03_evaluate_and_batch_predict`), orquestrador Python (`--skip-train`) e notificador automático de atletas em risco ALTO (`risk_alert_notifier.py`). |
+| `apps/` | `apps/api/` (FastAPI + sync BigQuery Gold → Firestore Native + `Dockerfile`) e `apps/dashboard/` (Streamlit *Matchday Intelligence Hub* + `Dockerfile`). |
+| `orchestration/` | Cloud Workflows YAML (`daily_matchday_etl.yaml`, `weekly_injury_mlops.yaml`) e Apache Airflow local (`docker-compose.yml` + DAG `matchday_e2e_dag.py`). |
+| `observability/` | Runbook operacional de triagem em 5 minutos (`runbook.md`) e 2 RCAs reais documentados (`rca_01_schema_drift_scouting.md`, `rca_02_matchday_spike_dlq.md`). |
+| `.github/workflows/` | Pipeline CI (`ci.yml`: Ruff, Pytest, SQLFluff/dbt, Terraform) e CD (`cd.yml`: deploy `dev` keyless via WIF + aprovação manual para `prod`). |
+| `docs/` | Arquitetura + 5 ADRs + Matriz IAM (`architecture.md`) e guia didático de Vertex AI & MLOps (`mlops_vertex_walkthrough.md`). |
+| `tests/` | Suíte de `17` testes unitários offline (`test_contracts`, `test_ingestion`, `test_mlops`, `test_api`, `test_orchestration`). |
+
+---
+
+## 6. Como Reproduzir Localmente e na GCP
 
 ```bash
-make setup                    # Instala dependências Python 3.12 via uv (dev + dbt + apps)
-make lint && make test        # Ruff + 17 testes unitários offline (contracts, ingestion, mlops, api, orchestration)
-make tf-validate && make tf-apply
-make secret-set-football-data # Salva API Key football-data.org no Secret Manager
-make ingest-batch-drift       # Ingestão real (BSA + StatsBomb + dados RJ) + drill Schema Drift
-make ingest-streaming-demo    # Rajada Pub/Sub de bilheteria + drenagem BQ/DLQ
-make dbt-build-scd2           # Snapshot SCD2 (v1 -> v2) + dbt build Silver/Gold + 43 testes
-make dbt-backfill-drill       # Prova de backfill idempotente 2x (0 duplicatas)
-make mlops-predict            # Inferência batch Shapley (Vertex AI @champion) + boletim risco ALTO
-make sync-firestore           # Exporta Gold -> Firestore Native (Serving OLTP)
-make run-api                  # FastAPI local em http://127.0.0.1:8000/docs
-make run-dashboard            # Streamlit local em http://127.0.0.1:8501
-make wf-run-daily             # Executa Cloud Workflow diário na GCP
-make wf-run-mlops             # Executa Cloud Workflow semanal de MLOps na GCP
-make airflow-up               # Sobe Apache Airflow local (Docker, custo $0)
+# 1. Preparar ambiente Python 3.12 (uv) e validar qualidade offline
+make setup
+make lint && make test
+
+# 2. Provisionar infraestrutura GCP (Terraform)
+# Copie infra/terraform/terraform.tfvars.example -> infra/terraform/terraform.tfvars e preencha seus dados
+make tf-init && make tf-validate && make tf-apply
+
+# 3. Salvar a API Key gratuita da football-data.org no Secret Manager (sem expor no terminal/Git)
+make secret-set-football-data
+
+# 4. Executar ingestão batch real (4 Grandes RJ + StatsBomb) + drill de Schema Drift + streaming Pub/Sub
+make ingest-batch-drift
+make ingest-streaming-demo
+
+# 5. Rodar ELT dbt-bigquery (SCD Type 2 v1->v2, 43 testes e prova de backfill idempotente 2x)
+make dbt-build-scd2
+make dbt-backfill-drill
+
+# 6. Executar MLOps Serverless (BigQuery ML -> Vertex AI Model Registry @champion + Shapley + Alertas)
+make mlops-run      # Treino completo + registro Vertex AI + inferência + alertas
+make mlops-predict  # Apenas inferência batch semanal (sem retreinar)
+
+# 7. Sincronizar Gold -> Firestore Native e subir FastAPI / Streamlit localmente
+make sync-firestore
+make run-api        # Swagger interativo em http://127.0.0.1:8000/docs
+make run-dashboard  # Painel em http://127.0.0.1:8501
+
+# 8. Executar orquestração serverless na GCP (Cloud Workflows) ou Airflow local (Docker)
+make wf-run-daily
+make wf-run-mlops
+make airflow-up
 ```
+
+---
+
+## 7. Documentação Complementar, Runbook & RCAs
+
+- [docs/architecture.md](docs/architecture.md) — Diagrama, 5 ADRs de trade-offs técnicos e matriz IAM de Privilégio Mínimo.
+- [docs/mlops_vertex_walkthrough.md](docs/mlops_vertex_walkthrough.md) — Guia didático de BigQuery ML, Vertex AI Model Registry, Shapley e FinOps.
+- [observability/runbook.md](observability/runbook.md) — Protocolo de triagem e remediação em 5 minutos para dias de jogo.
+- [observability/rcas/rca_01_schema_drift_scouting.md](observability/rcas/rca_01_schema_drift_scouting.md) — Bloqueio preventivo *fail-fast* de quebra de contrato (`distancia_metros -> dist_m`) antes da Gold.
+- [observability/rcas/rca_02_matchday_spike_dlq.md](observability/rcas/rca_02_matchday_spike_dlq.md) — Preservação **At-Least-Once** no Pub/Sub (250 mensagens sem perda) e isolamento de 10 eventos corrompidos na DLQ.
