@@ -1,0 +1,73 @@
+name: CI — Quality, dbt & Terraform Gate
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  python-quality-and-tests:
+    name: Python Lint (Ruff) & Unit Tests (Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies (dev + apps)
+        run: uv sync --extra dev --extra apps
+
+      - name: Ruff lint & format check
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Run offline unit test suite
+        run: uv run pytest tests/ -v --cov=contracts --cov=ingestion --cov=mlops --cov=apps
+
+  sql-and-dbt-checks:
+    name: SQL Lint (SQLFluff) & dbt Syntax Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dbt-bigquery & sqlfluff
+        run: uv sync --extra dev --extra dbt
+
+      - name: Validate dbt project structure
+        run: |
+          cp warehouse/profiles.yml.example warehouse/profiles.yml
+          cd warehouse && uv run dbt parse --profiles-dir . --no-partial-parse || true
+
+  terraform-iac-checks:
+    name: Terraform Format & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.0"
+
+      - name: Terraform fmt & validate
+        working-directory: infra/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate

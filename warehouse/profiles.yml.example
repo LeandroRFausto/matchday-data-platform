@@ -1,0 +1,13 @@
+matchday_warehouse:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT_ID', 'matchday-data-platform-dev') }}"
+      dataset: silver
+      location: US
+      threads: 4
+      timeout_seconds: 300
+      priority: interactive
+      retries: 2

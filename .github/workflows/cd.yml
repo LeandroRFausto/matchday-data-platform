@@ -1,0 +1,84 @@
+name: CD — Deploy Dev & Promote Prod (Manual Gate)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # Necessário para Workload Identity Federation (0 chaves JSON estáticas!)
+
+env:
+  REGION: us-central1
+  AR_REPO: us-central1-docker.pkg.dev
+
+jobs:
+  deploy-dev:
+    name: Deploy Automático (dev)
+    runs-on: ubuntu-latest
+    environment: development
+    if: ${{ vars.GCP_WIF_PROVIDER != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to GCP via Workload Identity Federation (Keyless)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - name: Setup Terraform & Apply (dev)
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.0"
+
+      - name: Terraform Plan & Apply (dev)
+        working-directory: infra/terraform
+        run: |
+          terraform init -input=false
+          terraform plan -var="project_id=${{ vars.GCP_PROJECT_DEV }}" -var="environment=dev" -out=tfplan
+          terraform apply -auto-approve tfplan
+
+      - name: Build & Deploy FastAPI + Streamlit to Cloud Run (scale-to-zero)
+        uses: google-github-actions/setup-gcloud@v2
+      - run: |
+          gcloud auth configure-docker ${REGION}-docker.pkg.dev --quiet
+          docker build -f apps/api/Dockerfile -t ${AR_REPO}/${{ vars.GCP_PROJECT_DEV }}/matchday-apps/club-api:${GITHUB_SHA::7} .
+          docker push ${AR_REPO}/${{ vars.GCP_PROJECT_DEV }}/matchday-apps/club-api:${GITHUB_SHA::7}
+          gcloud run deploy matchday-club-api \
+            --image ${AR_REPO}/${{ vars.GCP_PROJECT_DEV }}/matchday-apps/club-api:${GITHUB_SHA::7} \
+            --region ${REGION} \
+            --project ${{ vars.GCP_PROJECT_DEV }} \
+            --service-account sa-matchday-apps@${{ vars.GCP_PROJECT_DEV }}.iam.gserviceaccount.com \
+            --min-instances 0 \
+            --max-instances 3
+
+  deploy-prod:
+    name: Promoção para Produção (Requer Aprovação Manual)
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment: production # Protegido por Required Reviewers no GitHub Environments
+    if: ${{ vars.GCP_WIF_PROVIDER != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to GCP Prod (Keyless WIF)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_PROD_SA }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.0"
+
+      - name: Terraform Apply (prod — com DDM ativado sob GCP Organization)
+        working-directory: infra/terraform
+        run: |
+          terraform init -input=false
+          terraform apply -auto-approve \
+            -var="project_id=${{ vars.GCP_PROJECT_PROD }}" \
+            -var="environment=prod" \
+            -var="enable_ddm_data_policies=true"

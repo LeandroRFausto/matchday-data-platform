@@ -1,0 +1,20 @@
+contract: football_data_matches
+version: "1.0.0"
+owner: data-engineering
+source: "https://api.football-data.org/v4/competitions/BSA/matches"
+domain: esportivo
+sla:
+  freshness_hours: 24
+  max_dlq_rate_pct: 1.0
+required_columns:
+  - id_partida
+  - codigo_competicao
+  - temporada
+  - rodada
+  - status
+  - data_partida_utc
+  - id_clube_mandante
+  - nome_clube_mandante
+  - id_clube_visitante
+  - nome_clube_visitante
+schema_drift_policy: fail_fast

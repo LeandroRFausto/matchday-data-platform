@@ -1,0 +1,19 @@
+contract: bilheteria_eventos
+version: "1.0.0"
+owner: data-engineering
+source: "Pub/Sub topic matchday-ticket-events (Streaming)"
+domain: negocios
+sla:
+  freshness_seconds: 60
+  max_dlq_rate_pct: 2.0
+required_columns:
+  - id_evento
+  - id_partida
+  - id_setor
+  - tipo_movimento
+  - valor_ingresso_brl
+  - event_timestamp
+rules:
+  - "tipo_movimento in ('COMPRA', 'CHECKIN_CATRACA', 'CANCELAMENTO')"
+  - "valor_ingresso_brl >= 0"
+schema_drift_policy: route_to_dlq

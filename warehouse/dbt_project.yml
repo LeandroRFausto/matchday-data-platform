@@ -1,0 +1,56 @@
+name: "matchday_warehouse"
+version: "1.0.0"
+config-version: 2
+
+profile: "matchday_warehouse"
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+vars:
+  # Alterna entre v1 (1º semestre) e v2 (pós-janela de transferências) para demonstrar SCD Type 2
+  atletas_source_version: "v1"
+
+models:
+  matchday_warehouse:
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +schema: silver
+      +materialized: view
+      +labels:
+        platform: matchday
+        layer: silver
+        datacloud: antigravity
+    intermediate:
+      +schema: silver
+      +materialized: view
+      +labels:
+        platform: matchday
+        layer: silver
+        datacloud: antigravity
+    marts:
+      +schema: gold
+      +materialized: table
+      +labels:
+        platform: matchday
+        layer: gold
+        datacloud: antigravity
+
+snapshots:
+  matchday_warehouse:
+    +target_schema: silver
+    +labels:
+      platform: matchday
+      layer: silver
+      scd: type2
+      datacloud: antigravity

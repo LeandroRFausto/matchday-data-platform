@@ -1,0 +1,78 @@
+version: 2
+
+models:
+  - name: stg_clubes_bsa
+    description: "Clubes oficiais dos 4 grandes do RJ padronizados."
+    columns:
+      - name: id_clube
+        description: "Identificador único oficial do clube na football-data.org."
+        tests:
+          - unique
+          - not_null
+      - name: sigla
+        description: "Sigla de 3 letras do clube (FLA, VAS, FLU, BOT)."
+        tests:
+          - not_null
+
+  - name: stg_partidas_bsa
+    description: "Partidas reais do Brasileirão envolvendo os 4 grandes do RJ, particionadas por data."
+    columns:
+      - name: id_partida
+        description: "Identificador único oficial da partida."
+        tests:
+          - unique
+          - not_null
+      - name: data_partida
+        description: "Data da partida (chave de particionamento)."
+        tests:
+          - not_null
+
+  - name: stg_telemetria_partidas
+    description: "Telemetria GPS deduplicada via QUALIFY ROW_NUMBER() e incremental MERGE."
+    columns:
+      - name: id_evento
+        description: "Identificador único do evento de telemetria (unique_key do MERGE)."
+        tests:
+          - unique
+          - not_null
+      - name: distancia_metros
+        description: "Distância percorrida no evento em metros (>= 0)."
+        tests:
+          - not_null
+
+  - name: stg_bilheteria_eventos
+    description: "Eventos de bilheteria/catraca deduplicados contra entregas duplicadas At-Least-Once do Pub/Sub."
+    columns:
+      - name: id_evento
+        description: "Identificador único do evento de bilheteria."
+        tests:
+          - unique
+          - not_null
+      - name: tipo_movimento
+        description: "Tipo de evento na catraca/bilheteria."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["COMPRA", "CHECKIN_CATRACA", "CANCELAMENTO"]
+
+  - name: stg_socio_torcedor_crm
+    description: "Cadastro CRM limpo de sócios-torcedores dos 4 grandes do RJ."
+    columns:
+      - name: id_socio
+        description: "Identificador único do sócio-torcedor."
+        tests:
+          - unique
+          - not_null
+
+  - name: stg_atletas_historico_medico
+    description: "Avaliações médicas e biomarcadores de atletas com Policy Tag MEDICO_RESTRITO."
+    columns:
+      - name: id_avaliacao
+        description: "Identificador único da avaliação médica."
+        tests:
+          - unique
+          - not_null
+      - name: observacao_medica_restrita
+        description: "Nota clínica protegida pela Policy Tag MEDICO_RESTRITO."
+        policy_tags:
+          - "projects/matchday-data-platform-dev/locations/us/taxonomies/8834093710293912215/policyTags/7826372031137092241"

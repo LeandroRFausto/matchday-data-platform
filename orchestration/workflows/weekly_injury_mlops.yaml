@@ -1,0 +1,116 @@
+# Cloud Workflow Serverless — Inferência Batch Semanal (Vertex AI @champion + Shapley)
+# Roda toda segunda-feira às 06h00 (zero Online Endpoints 24/7, zero Composer ocioso).
+# Atualiza `ml.input_inferencia_semanal` -> roda `ML.EXPLAIN_PREDICT` -> atualiza `gold.fct_previsao_risco_lesao`.
+
+main:
+  params: [args]
+  steps:
+    - init:
+        assign:
+          - project_id: '${default(map.get(args, "project_id"), sys.get_env("GOOGLE_CLOUD_PROJECT_ID"))}'
+          - bq_location: "US"
+
+    - run_weekly_batch_explain:
+        try:
+          call: googleapis.bigquery.v2.jobs.query
+          args:
+            projectId: ${project_id}
+            body:
+              useLegacySql: false
+              location: ${bq_location}
+              labels:
+                platform: "matchday"
+                layer: "mlops"
+                orchestrator: "cloud-workflows"
+              query: |
+                CREATE OR REPLACE TABLE `gold.fct_previsao_risco_lesao`
+                CLUSTER BY faixa_risco, nome_clube
+                AS
+                WITH predicoes_shap AS (
+                  SELECT
+                    sk_atleta, id_atleta, nome_atleta, posicao, nome_clube_na_partida,
+                    id_partida AS ultima_partida_id, data_partida AS data_ultima_partida,
+                    distancia_total_metros, sprints_totais, acwr_carga_aguda_cronica,
+                    nivel_fadiga_ck, lesoes_previas_sem_leakage,
+                    predicted_lesao_proxima_semana,
+                    ROUND(CASE WHEN predicted_lesao_proxima_semana = 1 THEN probability ELSE 1.0 - probability END, 4) AS probabilidade_lesao,
+                    top_feature_attributions
+                  FROM ML.EXPLAIN_PREDICT(
+                    MODEL `ml.injury_risk_xgb`,
+                    TABLE `ml.input_inferencia_semanal`,
+                    STRUCT(3 AS top_k_features)
+                  )
+                )
+                SELECT
+                  sk_atleta, id_atleta, nome_atleta, posicao,
+                  nome_clube_na_partida AS nome_clube,
+                  ultima_partida_id, data_ultima_partida,
+                  distancia_total_metros, sprints_totais, acwr_carga_aguda_cronica,
+                  nivel_fadiga_ck, lesoes_previas_sem_leakage,
+                  predicted_lesao_proxima_semana, probabilidade_lesao,
+                  CASE
+                    WHEN probabilidade_lesao >= 0.65 THEN "ALTO"
+                    WHEN probabilidade_lesao >= 0.40 THEN "MODERADO"
+                    ELSE "BAIXO"
+                  END AS faixa_risco,
+                  top_feature_attributions[SAFE_OFFSET(0)].feature AS top_fator_risco_1,
+                  ROUND(top_feature_attributions[SAFE_OFFSET(0)].attribution, 4) AS impacto_fator_1,
+                  top_feature_attributions[SAFE_OFFSET(1)].feature AS top_fator_risco_2,
+                  ROUND(top_feature_attributions[SAFE_OFFSET(1)].attribution, 4) AS impacto_fator_2,
+                  "matchday-injury-risk-model@champion" AS modelo_versao,
+                  CURRENT_TIMESTAMP() AS gerado_em_utc
+                FROM predicoes_shap
+          result: predict_res
+        retry:
+          predicate: ${http.default_retry_predicate}
+          max_retries: 2
+          backoff:
+            initial_delay: 5
+            max_delay: 30
+            multiplier: 2
+
+    - summarize_high_risk:
+        call: googleapis.bigquery.v2.jobs.query
+        args:
+          projectId: ${project_id}
+          body:
+            useLegacySql: false
+            location: ${bq_location}
+            query: |
+              SELECT
+                COUNT(*) AS total_avaliados,
+                COUNTIF(faixa_risco = 'ALTO') AS total_risco_alto,
+                COUNTIF(faixa_risco = 'MODERADO') AS total_risco_moderado,
+                COUNTIF(faixa_risco = 'BAIXO') AS total_risco_baixo
+              FROM `gold.fct_previsao_risco_lesao`
+        result: summary_res
+
+    - parse_summary:
+        assign:
+          - row: ${summary_res.rows[0].f}
+          - total_avaliados: ${int(row[0].v)}
+          - total_alto: ${int(row[1].v)}
+          - total_moderado: ${int(row[2].v)}
+          - total_baixo: ${int(row[3].v)}
+
+    - log_mlops_done:
+        call: sys.log
+        args:
+          severity: "INFO"
+          json:
+            event: "WEEKLY_INJURY_MLOPS_BATCH_COMPLETED"
+            model: "matchday-injury-risk-model@champion"
+            total_avaliados: ${total_avaliados}
+            total_risco_alto: ${total_alto}
+            total_risco_moderado: ${total_moderado}
+            total_risco_baixo: ${total_baixo}
+
+    - done:
+        return:
+          status: "SUCCEEDED"
+          model: "matchday-injury-risk-model@champion"
+          online_endpoints_active: 0
+          total_avaliados: ${total_avaliados}
+          total_risco_alto: ${total_alto}
+          total_risco_moderado: ${total_moderado}
+          total_risco_baixo: ${total_baixo}

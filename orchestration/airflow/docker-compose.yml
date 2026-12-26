@@ -1,0 +1,16 @@
+services:
+  airflow:
+    image: apache/airflow:2.10.4-python3.12
+    container_name: matchday-airflow-local
+    environment:
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - AIRFLOW__CORE__EXECUTOR=SequentialExecutor
+      - AIRFLOW__WEBSERVER__RBAC=True
+      - _AIRFLOW_WWW_USER_USERNAME=admin
+      - _AIRFLOW_WWW_USER_PASSWORD=admin
+      - GCP_PROJECT_ID=matchday-data-platform-dev
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+    command: standalone

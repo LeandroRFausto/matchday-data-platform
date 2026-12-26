@@ -1,0 +1,18 @@
+version: 2
+
+unit_tests:
+  - name: test_stg_telemetria_dedup_qualify
+    description: "Garante que QUALIFY ROW_NUMBER() mantém apenas a versão mais recente de cada id_evento e descarta distâncias negativas."
+    model: stg_telemetria_partidas
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: source("matchday_raw", "telemetria_partidas")
+        rows:
+          - {id_evento: "evt_01", id_atleta: 10, id_partida: 101, distancia_metros: 1500.0, sprints_alta_intensidade: 10, minutos_jogados: 90, velocidade_max_kmh: 31.2, updated_at: "2026-12-20 16:10:00 UTC"}
+          - {id_evento: "evt_01", id_atleta: 10, id_partida: 101, distancia_metros: 1650.5, sprints_alta_intensidade: 12, minutos_jogados: 90, velocidade_max_kmh: 32.0, updated_at: "2026-12-20 16:15:00 UTC"}
+          - {id_evento: "evt_02", id_atleta: 7, id_partida: 101, distancia_metros: -50.0, sprints_alta_intensidade: 0, minutos_jogados: 45, velocidade_max_kmh: 28.0, updated_at: "2026-12-20 16:20:00 UTC"}
+    expect:
+      rows:
+        - {id_evento: "evt_01", id_atleta: 10, id_partida: 101, distancia_metros: 1650.5, sprints_alta_intensidade: 12, minutos_jogados: 90, velocidade_max_kmh: 32.0, updated_at: "2026-12-20 16:15:00 UTC"}

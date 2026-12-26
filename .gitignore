@@ -1,0 +1,46 @@
+# Python & uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment & Secrets (NEVER commit secrets or keys!)
+.env
+.env.*
+!.env.example
+*.json
+!**/schemas/*.json
+!tests/fixtures/*.json
+*credentials*.json
+*service-account*.json
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl
+tfplan
+
+# dbt
+warehouse/target/
+warehouse/dbt_packages/
+warehouse/logs/
+warehouse/profiles.yml
+warehouse/.user.yml
+
+# Local data & logs
+data/
+logs/
+*.parquet
+*.csv
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,55 @@
+[project]
+name = "matchday-data-platform"
+version = "0.1.0"
+description = "Plataforma de Engenharia de Dados, MLOps e Data Apps para Futebol na GCP (Frentes Esportiva e de Negócios)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pydantic>=2.10.0,<3.0.0",
+    "pyyaml>=6.0.2",
+    "httpx>=0.28.0",
+    "tenacity>=9.0.0",
+    "polars>=1.19.0",
+    "google-cloud-storage>=2.19.0",
+    "google-cloud-bigquery>=3.27.0",
+    "google-cloud-secret-manager>=2.21.0",
+    "google-cloud-pubsub>=2.27.0",
+    "google-cloud-firestore>=2.19.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.4",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.8.4",
+    "sqlfluff>=3.2.5",
+]
+apps = [
+    "fastapi>=0.115.6",
+    "uvicorn[standard]>=0.34.0",
+    "streamlit>=1.41.1",
+    "plotly>=5.24.1",
+]
+dbt = [
+    "dbt-bigquery>=1.9.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["contracts", "ingestion", "mlops", "apps"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra -q"

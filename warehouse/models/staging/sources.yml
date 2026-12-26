@@ -1,0 +1,28 @@
+version: 2
+
+sources:
+  - name: matchday_raw
+    description: "Camada Raw no BigQuery populada por APIs reais (football-data.org, StatsBomb) e fluxos proprietários dos 4 grandes do RJ."
+    database: "{{ env_var('GCP_PROJECT_ID', 'matchday-data-platform-dev') }}"
+    schema: raw
+    tables:
+      - name: clubes_bsa
+        description: "Cadastro oficial dos 4 grandes clubes do RJ (Flamengo, Vasco, Fluminense e Botafogo) via football-data.org."
+      - name: partidas_bsa
+        description: "Partidas reais do Brasileirão Série A envolvendo os 4 grandes do RJ."
+      - name: classificacao_bsa
+        description: "Classificação atual no Brasileirão Série A para os 4 grandes do RJ."
+      - name: statsbomb_eventos
+        description: "Event data tático oficial do StatsBomb Open Data (coordenadas x/y, passes, finalizações e xG)."
+      - name: telemetria_partidas
+        description: "Telemetria GPS por partida/atleta com duplicatas propositais de reenvio para deduplicação QUALIFY."
+      - name: atletas_cadastro_v1
+        description: "Snapshot do elenco dos 4 grandes do RJ no 1º semestre (pré-janela de transferências)."
+      - name: atletas_cadastro_v2
+        description: "Snapshot do elenco dos 4 grandes do RJ no 2º semestre (com 8 transferências entre clubes cariocas)."
+      - name: atletas_historico_medico
+        description: "Avaliações físicas, biomarcadores de fadiga (CK), qualidade do sono e alvo de lesão na semana seguinte."
+      - name: socio_torcedor_crm
+        description: "Cadastro CRM de sócios-torcedores dos 4 grandes do RJ com PII sintético (CPF/e-mail) para LGPD."
+      - name: bilheteria_eventos
+        description: "Eventos streaming de compra, check-in em catraca e cancelamento nos clássicos cariocas via Pub/Sub."

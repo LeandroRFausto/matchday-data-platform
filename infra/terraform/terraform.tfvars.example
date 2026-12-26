@@ -1,0 +1,7 @@
+project_id               = "matchday-data-platform-dev"
+region                   = "us-central1"
+bq_location              = "US"
+environment              = "dev"
+billing_account_id       = "SEU-BILLING-ACCOUNT-ID"
+monthly_budget_amount    = 50
+fine_grained_admin_email = "seu-email@exemplo.com"

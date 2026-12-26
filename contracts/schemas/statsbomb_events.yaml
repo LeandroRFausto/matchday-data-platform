@@ -1,0 +1,17 @@
+contract: statsbomb_events
+version: "1.0.0"
+owner: data-engineering
+source: "StatsBomb Open Data (GitHub / statsbombpy)"
+domain: esportivo
+sla:
+  freshness_hours: 24
+  max_dlq_rate_pct: 0.5
+required_columns:
+  - id_evento
+  - id_partida
+  - minuto
+  - segundo
+  - tipo_evento
+  - id_clube
+  - nome_clube
+schema_drift_policy: fail_fast

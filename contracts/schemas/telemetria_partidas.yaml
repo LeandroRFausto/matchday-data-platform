@@ -1,0 +1,19 @@
+contract: telemetria_partidas
+version: "1.0.0"
+owner: data-engineering
+source: "GPS / Telemetria Fisica (Simulador Ancorado ao Clube)"
+domain: esportivo
+sla:
+  freshness_hours: 6
+  max_dlq_rate_pct: 1.0
+required_columns:
+  - id_evento
+  - id_atleta
+  - id_partida
+  - distancia_metros
+  - updated_at
+rules:
+  - "distancia_metros >= 0 and distancia_metros <= 20000"
+  - "sprints_alta_intensidade >= 0"
+  - "minutos_jogados >= 0 and minutos_jogados <= 130"
+schema_drift_policy: fail_fast

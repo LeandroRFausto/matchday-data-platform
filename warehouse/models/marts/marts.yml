@@ -1,0 +1,131 @@
+version: 2
+
+models:
+  - name: dim_clube
+    description: "Dimensão oficial dos 4 grandes clubes do RJ enriquecida com a classificação real no Brasileirão."
+    columns:
+      - name: id_clube
+        description: "Chave primária oficial do clube."
+        tests:
+          - unique
+          - not_null
+      - name: sigla
+        description: "Sigla do clube (FLA, VAS, FLU, BOT)."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["FLA", "VAS", "FLU", "BOT"]
+
+  - name: dim_partida
+    description: "Dimensão de partidas reais do Brasileirão envolvendo os 4 grandes do RJ."
+    columns:
+      - name: id_partida
+        description: "Chave primária oficial da partida."
+        tests:
+          - unique
+          - not_null
+
+  - name: dim_atleta
+    description: "Dimensão SCD Type 2 de atletas dos 4 grandes do RJ preservando histórico de transferências entre clubes."
+    columns:
+      - name: sk_atleta
+        description: "Surrogate Key única por versão temporal (vínculo atleta + clube)."
+        tests:
+          - unique
+          - not_null
+      - name: id_atleta
+        description: "Chave natural do atleta (pode ter múltiplas versões em caso de transferência)."
+        tests:
+          - not_null
+      - name: is_current
+        description: "TRUE para o clube atual do atleta; FALSE para vínculos históricos."
+        tests:
+          - not_null
+
+  - name: fct_desempenho_partidas
+    description: "Fato de performance física e carga de jogo ligada via sk_atleta (SCD Type 2) + indicadores médicos."
+    columns:
+      - name: sk_atleta
+        description: "Chave estrangeira temporal garantindo que jogos do 1º semestre fiquem no Clube A e do 2º no Clube B."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref("dim_atleta")
+                field: sk_atleta
+      - name: id_partida
+        description: "Chave estrangeira da partida."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref("dim_partida")
+                field: id_partida
+
+  - name: fct_scouting_xg
+    description: "Métricas ofensivas e Expected Goals (xG) agregadas do StatsBomb Open Data real."
+    columns:
+      - name: id_partida
+        description: "Identificador da partida StatsBomb."
+        tests:
+          - not_null
+      - name: total_xg
+        description: "Soma de Expected Goals acumulados pelo atleta na partida."
+        tests:
+          - not_null
+
+  - name: dim_socio_torcedor
+    description: "Dimensão de Sócio-Torcedor dos 4 grandes do RJ com Policy Tags LGPD nas colunas PII."
+    columns:
+      - name: id_socio
+        description: "Identificador único do sócio-torcedor."
+        tests:
+          - unique
+          - not_null
+      - name: cpf
+        description: "CPF protegido pela Policy Tag PII_CPF (LGPD)."
+        policy_tags:
+          - "projects/matchday-data-platform-dev/locations/us/taxonomies/8834093710293912215/policyTags/4715376906995235902"
+      - name: email
+        description: "E-mail protegido pela Policy Tag PII_EMAIL (LGPD)."
+        policy_tags:
+          - "projects/matchday-data-platform-dev/locations/us/taxonomies/8834093710293912215/policyTags/7143563817797066799"
+
+  - name: vw_socio_torcedor_masked
+    description: "View mascarada (SHA-256 no CPF e máscara no e-mail) para consumo seguro em BI e Data Apps."
+    columns:
+      - name: id_socio
+        description: "Identificador único do sócio-torcedor."
+        tests:
+          - unique
+          - not_null
+
+  - name: fct_bilheteria_matchday
+    description: "Fato de ocupação e receita líquida por setor nos clássicos cariocas (streaming Pub/Sub)."
+    columns:
+      - name: id_partida
+        description: "Chave estrangeira da partida."
+        tests:
+          - not_null
+      - name: id_setor
+        description: "Setor do estádio."
+        tests:
+          - not_null
+
+  - name: fct_receita_socio_torcedor
+    description: "KPIs agregados de MRR, inadimplência e risco de churn por clube do RJ e plano."
+    columns:
+      - name: id_clube
+        description: "Chave estrangeira do clube RJ."
+        tests:
+          - not_null
+      - name: plano
+        description: "Categoria do plano de sócio-torcedor."
+        tests:
+          - not_null
+
+  - name: vw_bq_finops_jobs
+    description: "View de observabilidade FinOps lendo INFORMATION_SCHEMA.JOBS_BY_PROJECT."
+    columns:
+      - name: data_execucao
+        description: "Data da execução dos jobs BigQuery."
