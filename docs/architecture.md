@@ -71,9 +71,9 @@ flowchart LR
 - **Decisão:** Todo payload bruto é persistido no bucket `raw` (com lifecycle FinOps `30d Nearline -> 90d Delete`) e validado por contratos YAML + Pydantic antes do carregamento no BigQuery.
 - **Resultado:** Reprocessamentos não dependem de bater novamente na API externa (`--skip-statsbomb`), registros pontuais quebrados vão para o bucket `dlq` e quebras estruturais (`distancia_metros -> dist_m`) abortam *fail-fast* antes de contaminar a camada Gold.
 
-### ADR-03: Cloud Workflows Serverless vs. Cloud Composer (Airflow/GKE) 24/7
-- **Contexto:** Cargas diárias (03h) e inferência semanal de ML (segunda-feira 06h) não justificam manter um cluster GKE de Cloud Composer ativo 24/7 (~R\$ 1.800+/mês).
-- **Decisão:** Provisionar **Cloud Workflows + Cloud Scheduler** na GCP para produção enxuta (custo de centavos por execução) e manter a **DAG Apache Airflow** (`orchestration/airflow/`) rodando em Docker local (custo \$0) para compatibilidade com ambientes que já operam Cloud Composer.
+### ADR-03: Cloud Workflows Serverless vs. Cloud Composer 3 (Airflow Gerenciado)
+- **Contexto:** Cargas diárias (03h) e inferência semanal de ML (segunda-feira 06h) não justificam manter um ambiente de Cloud Composer ligado 24/7 em projetos enxutos.
+- **Decisão:** Manter **Cloud Workflows + Cloud Scheduler** na GCP como camada serverless permanente (custo de centavos por execução) e **validar uma DAG nativa GCP (`matchday_composer_gcp_native`) em Cloud Composer 3 (`composer-3-airflow-2.11.1`)** orquestrando o Cloud Run Job + Cloud Workflows via operadores oficiais (`CloudRunExecuteJobOperator`, `WorkflowsCreateExecutionOperator`, `BigQueryCheckOperator`) — destruindo o ambiente Composer após a validação por disciplina FinOps, mantendo a compatibilidade também via Docker local (`orchestration/airflow/`).
 
 ### ADR-04: BigQuery ML + Vertex AI Model Registry (Batch Semanal, 0 Online Endpoints 24/7)
 - **Contexto:** A comissão técnica consome o radar de risco de lesão semanalmente antes dos treinos; não há requisito de inferência em milissegundos 24/7.
