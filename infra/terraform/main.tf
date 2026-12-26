@@ -110,6 +110,12 @@ resource "google_project_iam_member" "apps_bq_job" {
   member  = "serviceAccount:${google_service_account.apps.email}"
 }
 
+resource "google_project_iam_member" "apps_bq_resource_viewer" {
+  project = var.project_id
+  role    = "roles/bigquery.resourceViewer"
+  member  = "serviceAccount:${google_service_account.apps.email}"
+}
+
 resource "google_project_iam_member" "apps_firestore_user" {
   project = var.project_id
   role    = "roles/datastore.user"

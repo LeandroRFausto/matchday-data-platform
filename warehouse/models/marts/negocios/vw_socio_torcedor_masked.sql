@@ -1,12 +1,15 @@
 {{
     config(
-        materialized = "view"
+        materialized = "table",
+        cluster_by = ["id_clube", "plano"]
     )
 }}
 
 {#
-  View explicitamente mascarada (defesa em profundidade LGPD):
-  Garante anonimização consistente mesmo para dashboards / apps consumidos por contas privilegiadas.
+  Tabela mascarada (defesa em profundidade LGPD):
+  Materializada sob `sa-matchday-transform` (Fine-Grained Reader) contendo APENAS hash SHA-256
+  e e-mail mascarado — permite que Data Apps (`sa-matchday-apps`, sem acesso a PII bruto)
+  consumam a camada Gold com segurança enquanto `gold.dim_socio_torcedor` segue blindada por Policy Tags.
 #}
 
 SELECT
