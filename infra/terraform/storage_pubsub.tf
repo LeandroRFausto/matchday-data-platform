@@ -80,6 +80,12 @@ resource "google_storage_bucket_iam_member" "ingestion_dlq_admin" {
   member = "serviceAccount:${google_service_account.ingestion.email}"
 }
 
+resource "google_storage_bucket_iam_member" "ingestion_artifacts_admin" {
+  bucket = google_storage_bucket.artifacts.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.ingestion.email}"
+}
+
 # ------------------------------------------------------------------------------
 # Pub/Sub — Streaming de Bilheteria / Matchday com Dead-Letter Topic Nativo
 # ------------------------------------------------------------------------------
@@ -148,4 +154,10 @@ resource "google_pubsub_subscription_iam_member" "ingestion_ticket_subscriber" {
   subscription = google_pubsub_subscription.ticket_events_sub.id
   role         = "roles/pubsub.subscriber"
   member       = "serviceAccount:${google_service_account.ingestion.email}"
+}
+
+resource "google_pubsub_topic_iam_member" "ingestion_dlq_publisher" {
+  topic  = google_pubsub_topic.ticket_events_dlq.id
+  role   = "roles/pubsub.publisher"
+  member = "serviceAccount:${google_service_account.ingestion.email}"
 }

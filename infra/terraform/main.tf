@@ -11,6 +11,7 @@ locals {
     "storage.googleapis.com",
     "pubsub.googleapis.com",
     "dataflow.googleapis.com",
+    "compute.googleapis.com",
     "run.googleapis.com",
     "workflows.googleapis.com",
     "cloudscheduler.googleapis.com",
@@ -76,6 +77,12 @@ resource "google_service_account" "apps" {
 resource "google_project_iam_member" "ingestion_bq_job" {
   project = var.project_id
   role    = "roles/bigquery.jobUser"
+  member  = "serviceAccount:${google_service_account.ingestion.email}"
+}
+
+resource "google_project_iam_member" "ingestion_dataflow_worker" {
+  project = var.project_id
+  role    = "roles/dataflow.worker"
   member  = "serviceAccount:${google_service_account.ingestion.email}"
 }
 
