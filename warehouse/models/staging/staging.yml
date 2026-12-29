@@ -76,3 +76,41 @@ models:
         description: "Nota clínica protegida pela Policy Tag MEDICO_RESTRITO."
         policy_tags:
           - "projects/matchday-data-platform-dev/locations/us/taxonomies/8834093710293912215/policyTags/7826372031137092241"
+
+  - name: stg_cdc_faturas_socio_torcedor
+    description: "Faturas recorrentes de sócio-torcedor replicadas do Cloud SQL PostgreSQL 16 via Datastream CDC (Merge/UPSERT + DELETE)."
+    columns:
+      - name: id_fatura
+        description: "Chave primária única da fatura no ERP financeiro."
+        tests:
+          - unique
+          - not_null
+      - name: id_clube
+        description: "Chave do clube carioca (Flamengo, Vasco, Fluminense ou Botafogo)."
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1783, 1780, 1765, 1770]
+                quote: false
+      - name: status_fatura
+        description: "Status financeiro sincronizado via WAL."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["PENDENTE", "PAGO", "ATRASADO", "ESTORNADO"]
+
+  - name: stg_cdc_receitas_patrocinio
+    description: "Parcelas comerciais (patrocínio, fornecedor esportivo, TV e licenciamento) replicadas via Datastream CDC."
+    columns:
+      - name: id_lancamento
+        description: "Chave primária única da parcela comercial no ERP."
+        tests:
+          - unique
+          - not_null
+      - name: status_parcela
+        description: "Status de recebimento sincronizado via WAL."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["PREVISTO", "LIQUIDADO", "ATRASADO"]

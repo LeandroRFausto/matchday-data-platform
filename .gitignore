@@ -40,6 +40,9 @@ logs/
 *.parquet
 *.csv
 
+# Notas pessoais de estudo (nunca versionar)
+private_notes/
+
 # OS / Editor
 .DS_Store
 .vscode/

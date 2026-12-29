@@ -25,6 +25,8 @@ locals {
     "monitoring.googleapis.com",
     "logging.googleapis.com",
     "billingbudgets.googleapis.com",
+    "sqladmin.googleapis.com",
+    "datastream.googleapis.com",
   ])
 }
 

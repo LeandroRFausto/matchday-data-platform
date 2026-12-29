@@ -68,6 +68,29 @@ class MatchOccupancyResponse(BaseModel):
     setores: list[SectorOccupancy]
 
 
+class ClubFinancialsResponse(BaseModel):
+    id_clube: int
+    nome_clube: str
+    sigla: str
+    faturas_ativas_cdc: int
+    faturas_pagas_cdc: int
+    faturas_pendentes_cdc: int = 0
+    faturas_atrasadas_cdc: int
+    faturas_estornadas_cdc: int
+    receita_socio_cobrada_brl: float
+    receita_socio_liquidada_brl: float
+    estornos_chargeback_brl: float
+    inadimplencia_socio_brl: float
+    a_receber_pendente_brl: float = 0.0
+    taxa_inadimplencia_pct: float
+    receita_patrocinio_prevista_brl: float
+    receita_patrocinio_recebida_brl: float
+    receita_bilheteria_matchday_brl: float
+    receita_bruta_consolidada_brl: float
+    receita_liquida_realizada_brl: float
+    ultima_captura_cdc_utc: str | None = None
+
+
 class ServingRepository(Protocol):
     backend_name: str
 
@@ -82,6 +105,10 @@ class ServingRepository(Protocol):
     def get_match_occupancy(self, match_id: int) -> dict[str, Any] | None: ...
 
     def list_matches_occupancy(self) -> list[dict[str, Any]]: ...
+
+    def get_club_financials(self, club_id: int) -> dict[str, Any] | None: ...
+
+    def list_club_financials(self) -> list[dict[str, Any]]: ...
 
 
 class FirestoreServingRepository:
@@ -119,6 +146,18 @@ class FirestoreServingRepository:
     def list_matches_occupancy(self) -> list[dict[str, Any]]:
         docs = [d.to_dict() for d in self._db.collection("matchday_occupancy").stream()]
         return sorted(docs, key=lambda x: str(x.get("data_partida", "")))
+
+    def get_club_financials(self, club_id: int) -> dict[str, Any] | None:
+        snap = self._db.collection("club_financials").document(str(club_id)).get()
+        return snap.to_dict() if snap.exists else None
+
+    def list_club_financials(self) -> list[dict[str, Any]]:
+        docs = [d.to_dict() for d in self._db.collection("club_financials").stream()]
+        return sorted(
+            docs,
+            key=lambda x: float(x.get("receita_liquida_realizada_brl") or 0.0),
+            reverse=True,
+        )
 
 
 _repo_singleton: ServingRepository | None = None
@@ -202,5 +241,32 @@ def get_match_occupancy(
         raise HTTPException(
             status_code=404,
             detail=f"Dados de ocupação não encontrados para a partida {id_partida}.",
+        )
+    return doc
+
+
+@app.get(
+    "/v1/clubes/financeiro",
+    response_model=list[ClubFinancialsResponse],
+    tags=["Financeiro & CDC"],
+)
+def list_clubs_financials(repo: RepoDep) -> list[dict[str, Any]]:
+    return repo.list_club_financials()
+
+
+@app.get(
+    "/v1/clubes/{id_clube}/financeiro",
+    response_model=ClubFinancialsResponse,
+    tags=["Financeiro & CDC"],
+)
+def get_club_financials(
+    id_clube: int,
+    repo: RepoDep,
+) -> dict[str, Any]:
+    doc = repo.get_club_financials(id_clube)
+    if not doc:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Fluxo de caixa CDC não encontrado para o clube {id_clube}.",
         )
     return doc

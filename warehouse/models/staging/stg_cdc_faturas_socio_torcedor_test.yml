@@ -1,0 +1,68 @@
+unit_tests:
+  - name: test_stg_cdc_faturas_cleaning_and_status_liquidation
+    description: "Garante que faturas ESTORNADO/PENDENTE tenham valor_liquidado_brl zerado e clubes fora do RJ sejam descartados."
+    model: stg_cdc_faturas_socio_torcedor
+    given:
+      - input: source("matchday_raw_cdc", "public_faturas_socio_torcedor")
+        format: sql
+        rows: |
+          SELECT
+            ' FAT-001 ' AS id_fatura,
+            'SOC_00001' AS id_socio,
+            1783 AS id_clube,
+            '2026-12' AS competencia,
+            ' ouro ' AS plano,
+            NUMERIC '199.90' AS valor_cobrado_brl,
+            NUMERIC '199.90' AS valor_liquidado_brl,
+            ' pix ' AS meio_pagamento,
+            ' pago ' AS status_fatura,
+            DATE '2026-12-10' AS data_vencimento,
+            TIMESTAMP '2026-12-09 14:00:00+00' AS data_liquidacao,
+            TIMESTAMP '2026-12-29 12:00:00+00' AS updated_at,
+            STRUCT('u-1' AS uuid, 1798545600000 AS source_timestamp) AS datastream_metadata
+          UNION ALL
+          SELECT
+            'FAT-002',
+            'SOC_00002',
+            1765,
+            '2026-12',
+            'PRATA',
+            NUMERIC '119.90',
+            NUMERIC '119.90',
+            'CARTAO_CREDITO',
+            'ESTORNADO',
+            DATE '2026-12-10',
+            CAST(NULL AS TIMESTAMP),
+            TIMESTAMP '2026-12-29 12:05:00+00',
+            STRUCT('u-2' AS uuid, 1798545900000 AS source_timestamp)
+          UNION ALL
+          SELECT
+            'FAT-FORA-RJ',
+            'SOC_99999',
+            9999,
+            '2026-12',
+            'OURO',
+            NUMERIC '199.90',
+            NUMERIC '199.90',
+            'PIX',
+            'PAGO',
+            DATE '2026-12-10',
+            TIMESTAMP '2026-12-09 14:00:00+00',
+            TIMESTAMP '2026-12-29 12:00:00+00',
+            STRUCT('u-3' AS uuid, 1798545600000 AS source_timestamp)
+    expect:
+      rows:
+        - id_fatura: "FAT-001"
+          id_clube: 1783
+          plano: "OURO"
+          valor_cobrado_brl: 199.90
+          valor_liquidado_brl: 199.90
+          meio_pagamento: "PIX"
+          status_fatura: "PAGO"
+        - id_fatura: "FAT-002"
+          id_clube: 1765
+          plano: "PRATA"
+          valor_cobrado_brl: 119.90
+          valor_liquidado_brl: 0.0
+          meio_pagamento: "CARTAO_CREDITO"
+          status_fatura: "ESTORNADO"

@@ -271,21 +271,6 @@ try:
     df_metrics = run_bq_query(
         f"SELECT * FROM `{PROJECT_ID}.ml.model_comparison_metrics` ORDER BY roc_auc DESC"
     )
-    df_xg = run_bq_query(
-        f"""
-        SELECT
-            nome_atleta,
-            nome_clube,
-            SUM(total_finalizacoes) AS total_finalizacoes,
-            SUM(gols_marcados) AS gols_marcados,
-            ROUND(SUM(total_xg), 4) AS total_xg,
-            ROUND(SUM(gols_marcados) - SUM(total_xg), 4) AS gols_acima_do_xg
-        FROM `{PROJECT_ID}.gold.fct_scouting_xg`
-        GROUP BY 1, 2
-        ORDER BY total_xg DESC
-        LIMIT 20
-        """
-    )
     df_bilheteria = run_bq_query(
         f"SELECT * FROM `{PROJECT_ID}.gold.fct_bilheteria_matchday` ORDER BY data_partida ASC, id_setor ASC"
     )
@@ -308,6 +293,9 @@ try:
     )
     df_finops = run_bq_query(
         f"SELECT SUM(total_jobs) AS jobs, ROUND(SUM(total_mib_faturados), 2) AS mib, ROUND(SUM(custo_estimado_usd), 4) AS usd FROM `{PROJECT_ID}.gold.vw_bq_finops_jobs`"
+    )
+    df_fluxo_caixa = run_bq_query(
+        f"SELECT * FROM `{PROJECT_ID}.gold.fct_fluxo_caixa_clubes_rj` ORDER BY receita_liquida_realizada_brl DESC"
     )
 except Exception as exc:
     st.error(f"Erro ao carregar dados do BigQuery (`{PROJECT_ID}`): {exc}")
@@ -351,10 +339,10 @@ with c4:
 
 tab1, tab2, tab3, tab4 = st.tabs(
     [
-        "⚽ Brasileirão RJ & SCD2",
+        "⚽ Brasileirão 2026 - Clubes RJ",
         "🧠 Risco de Lesão (Vertex AI)",
-        "🎯 Scouting xG (StatsBomb)",
         "🎟️ Matchday, LGPD & FinOps",
+        "💰 Financeiro & CDC",
     ]
 )
 
@@ -542,69 +530,9 @@ with tab2:
     )
 
 # ------------------------------------------------------------------------------
-# ABA 3: Scouting Tático — StatsBomb Open Data Real (xG vs Gols)
+# ABA 3: Matchday Streaming, Sócio-Torcedor (LGPD) & FinOps
 # ------------------------------------------------------------------------------
 with tab3:
-    st.markdown(
-        """
-        <div class="chart-wrap">
-            <div class="chart-title">Eficiência Ofensiva Real: Expected Goals (xG) vs. Gols Marcados</div>
-            <div class="chart-subtitle">Fonte oficial: StatsBomb Open Data (21.040 eventos táticos processados de JSONs aninhados)</div>
-        """,
-        unsafe_allow_html=True,
-    )
-    fig_xg = go.Figure()
-    fig_xg.add_trace(
-        go.Bar(
-            name="Expected Goals (xG)",
-            x=df_xg.head(12)["nome_atleta"],
-            y=df_xg.head(12)["total_xg"],
-            marker_color="#2563eb",
-        )
-    )
-    fig_xg.add_trace(
-        go.Bar(
-            name="Gols Reais",
-            x=df_xg.head(12)["nome_atleta"],
-            y=df_xg.head(12)["gols_marcados"],
-            marker_color="#22c55e",
-        )
-    )
-    fig_xg.update_layout(**PLOT_LAYOUT, barmode="group", height=340)
-    st.plotly_chart(fig_xg, use_container_width=True, config={"displayModeBar": False})
-    st.markdown("</div>", unsafe_allow_html=True)
-
-    xg_rows = ""
-    for _, r in df_xg.head(12).iterrows():
-        diff = float(r["gols_acima_do_xg"])
-        badge_cls = "badge-green" if diff >= 0 else "badge-red"
-        xg_rows += (
-            f"<tr>"
-            f"<td><strong>{escape(str(r['nome_atleta']))}</strong></td>"
-            f"<td>{escape(str(r['nome_clube']))}</td>"
-            f'<td class="mono">{int(r["total_finalizacoes"])}</td>'
-            f'<td class="mono">{int(r["gols_marcados"])}</td>'
-            f'<td class="mono">{float(r["total_xg"]):.3f}</td>'
-            f'<td><span class="badge {badge_cls}">{diff:+.3f}</span></td>'
-            f"</tr>"
-        )
-    st.markdown(
-        f"""
-        <div class="chart-wrap">
-            <div class="chart-title">Top 12 Finalizadores por xG Acumulado</div>
-            <table class="data-table">
-                <thead><tr><th>Atleta</th><th>Seleção/Time</th><th>Chutes</th><th>Gols</th><th>Total xG</th><th>Gols - xG</th></tr></thead>
-                <tbody>{xg_rows}</tbody>
-            </table>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-# ------------------------------------------------------------------------------
-# ABA 4: Matchday Streaming, Sócio-Torcedor (LGPD) & FinOps
-# ------------------------------------------------------------------------------
-with tab4:
     b_left, b_right = st.columns(2)
     with b_left:
         st.markdown(
@@ -691,6 +619,168 @@ with tab4:
         <table class="data-table">
             <thead><tr><th>ID</th><th>Clube</th><th>Nome Mascarado</th><th>CPF (SHA-256)</th><th>E-mail Mascarado</th><th>Plano</th><th>Status</th></tr></thead>
             <tbody>{lgpd_rows}</tbody>
+        </table>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+# ------------------------------------------------------------------------------
+# ABA 4: Financeiro & CDC (Cloud SQL PostgreSQL 16 -> Datastream -> BigQuery Gold)
+# ------------------------------------------------------------------------------
+with tab4:
+    fc1, fc2, fc3, fc4 = st.columns(4)
+    total_realizado = float(df_fluxo_caixa["receita_liquida_realizada_brl"].sum())
+    total_inadimplencia = float(df_fluxo_caixa["inadimplencia_socio_brl"].sum())
+    total_estornos = float(df_fluxo_caixa["estornos_chargeback_brl"].sum())
+    total_atrasadas = int(df_fluxo_caixa["faturas_atrasadas_cdc"].sum())
+    total_faturas_ativas = int(df_fluxo_caixa["faturas_ativas_cdc"].sum())
+
+    with fc1:
+        metric_card(
+            "Receita Líquida Consolidada",
+            f"R$ {total_realizado / 1_000_000:,.2f}M",
+            delta="Patrocínio + Sócio CDC + Bilheteria",
+            delta_type="up",
+        )
+    with fc2:
+        metric_card(
+            "Inadimplência Sócio (CDC)",
+            f"R$ {total_inadimplencia:,.2f}",
+            delta=f"{total_atrasadas} faturas atrasadas",
+            delta_type="warn",
+        )
+    with fc3:
+        metric_card(
+            "Estornos / Chargeback",
+            f"R$ {total_estornos:,.2f}",
+            delta="Capturados via UPDATE CDC",
+            delta_type="down" if total_estornos > 0 else "up",
+        )
+    with fc4:
+        metric_card(
+            "Faturas Sincronizadas (WAL)",
+            f"{total_faturas_ativas:,}",
+            delta="Datastream Merge (UPSERT + DELETE)",
+            delta_type="up",
+        )
+
+    f_left, f_right = st.columns([1.25, 1])
+    with f_left:
+        st.markdown(
+            """
+            <div class="chart-wrap">
+                <div class="chart-title">Composição da Receita Realizada por Clube RJ (Cloud SQL CDC + Streaming)</div>
+                <div class="chart-subtitle">Consolidação multicanal em gold.fct_fluxo_caixa_clubes_rj (Patrocínio/TV, Faturas Sócio-Torcedor e Bilheteria)</div>
+            """,
+            unsafe_allow_html=True,
+        )
+        fig_fc = go.Figure()
+        fig_fc.add_trace(
+            go.Bar(
+                name="Patrocínio & TV (CDC)",
+                x=df_fluxo_caixa["nome_clube"],
+                y=df_fluxo_caixa["receita_patrocinio_recebida_brl"],
+                marker_color="#2563eb",
+            )
+        )
+        fig_fc.add_trace(
+            go.Bar(
+                name="Sócio-Torcedor Liquidado (CDC)",
+                x=df_fluxo_caixa["nome_clube"],
+                y=df_fluxo_caixa["receita_socio_liquidada_brl"],
+                marker_color="#16a34a",
+            )
+        )
+        fig_fc.add_trace(
+            go.Bar(
+                name="Bilheteria Matchday (Pub/Sub)",
+                x=df_fluxo_caixa["nome_clube"],
+                y=df_fluxo_caixa["receita_bilheteria_matchday_brl"],
+                marker_color="#f59e0b",
+            )
+        )
+        fig_fc.update_layout(**PLOT_LAYOUT, barmode="stack", height=320)
+        st.plotly_chart(fig_fc, use_container_width=True, config={"displayModeBar": False})
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    with f_right:
+        st.markdown(
+            """
+            <div class="chart-wrap">
+                <div class="chart-title">Receita Comercial & Direitos de TV por Categoria (CDC)</div>
+                <div class="chart-subtitle">Parcelas replicadas via PostgreSQL WAL (pgoutput) -> Datastream -> BigQuery</div>
+            """,
+            unsafe_allow_html=True,
+        )
+        df_cat = pd.DataFrame(
+            [
+                {
+                    "categoria_receita": "Direitos de TV",
+                    "valor_recebido_brl": float(df_fluxo_caixa["receita_tv_brl"].sum()),
+                },
+                {
+                    "categoria_receita": "Patrocínio Máster",
+                    "valor_recebido_brl": float(
+                        df_fluxo_caixa["receita_patrocinio_master_brl"].sum()
+                    ),
+                },
+                {
+                    "categoria_receita": "Fornecedor Esportivo",
+                    "valor_recebido_brl": float(df_fluxo_caixa["receita_fornecedor_brl"].sum()),
+                },
+                {
+                    "categoria_receita": "Licenciamento & Lojas",
+                    "valor_recebido_brl": float(df_fluxo_caixa["receita_licenciamento_brl"].sum()),
+                },
+            ]
+        )
+        fig_cat = px.bar(
+            df_cat,
+            x="categoria_receita",
+            y="valor_recebido_brl",
+            color_discrete_sequence=["#2563eb"],
+            labels={
+                "categoria_receita": "Categoria Comercial",
+                "valor_recebido_brl": "Valor Recebido (R$)",
+            },
+        )
+        fig_cat.update_layout(**PLOT_LAYOUT, height=320)
+        st.plotly_chart(fig_cat, use_container_width=True, config={"displayModeBar": False})
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    st.markdown(
+        """
+        <div class="chart-wrap">
+            <div class="chart-title">Auditoria de Fluxo de Caixa & Replicação CDC (gold.fct_fluxo_caixa_clubes_rj)</div>
+            <div class="chart-subtitle">Rastreabilidade completa de faturas sincronizadas (UPSERT + DELETE nativos via Datastream Merge) preservadas no BigQuery</div>
+        """,
+        unsafe_allow_html=True,
+    )
+    fc_rows = ""
+    for _, r in df_fluxo_caixa.iterrows():
+        cdc_ts = (
+            pd.to_datetime(r["ultima_captura_cdc_utc"]).strftime("%b %d, %Y %H:%M")
+            if pd.notna(r["ultima_captura_cdc_utc"])
+            else "-"
+        )
+        fc_rows += (
+            f"<tr>"
+            f'<td><strong>{escape(str(r["nome_clube"]))}</strong> <span class="badge badge-blue">{escape(str(r["sigla"]))}</span></td>'
+            f'<td class="mono">R$ {float(r["receita_patrocinio_recebida_brl"]):,.2f}</td>'
+            f'<td class="mono">R$ {float(r["receita_socio_liquidada_brl"]):,.2f}</td>'
+            f'<td class="mono">R$ {float(r["receita_bilheteria_matchday_brl"]):,.2f}</td>'
+            f'<td class="mono"><strong>R$ {float(r["receita_liquida_realizada_brl"]):,.2f}</strong></td>'
+            f'<td class="mono">{float(r["taxa_inadimplencia_pct"]):.2f}%</td>'
+            f'<td class="mono">{int(r["faturas_pagas_cdc"])} / {int(r["faturas_ativas_cdc"])}</td>'
+            f'<td class="mono">{escape(cdc_ts)}</td>'
+            f"</tr>"
+        )
+    st.markdown(
+        f"""
+        <table class="data-table">
+            <thead><tr><th>Clube</th><th>Patrocínio/TV</th><th>Sócio (CDC)</th><th>Bilheteria</th><th>Líquido Total</th><th>Inadimp.</th><th>Pagas / Total CDC</th><th>Último WAL (UTC)</th></tr></thead>
+            <tbody>{fc_rows}</tbody>
         </table>
         </div>
         """,

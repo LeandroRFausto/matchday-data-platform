@@ -129,3 +129,24 @@ models:
     columns:
       - name: data_execucao
         description: "Data da execução dos jobs BigQuery."
+
+  - name: fct_fluxo_caixa_clubes_rj
+    description: "Fato financeira consolidada dos 4 grandes do RJ unindo CDC do Cloud SQL PostgreSQL (faturas de sócios + patrocínio/TV) e bilheteria streaming (Pub/Sub)."
+    columns:
+      - name: id_clube
+        description: "Chave primária oficial do clube carioca."
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref("dim_clube")
+                field: id_clube
+      - name: receita_liquida_realizada_brl
+        description: "Receita líquida total realizada (Patrocínio/TV + Sócio-Torcedor CDC + Bilheteria Matchday)."
+        tests:
+          - not_null
+      - name: ultima_captura_cdc_utc
+        description: "Timestamp máximo de captura WAL do Google Cloud Datastream."
+        tests:
+          - not_null

@@ -8,6 +8,8 @@
   Observabilidade FinOps no BigQuery:
   Audita bytes faturados, slot-ms e custo estimado on-demand ($6.25/TiB) dos últimos 30 dias
   para os jobs da plataforma Matchday.
+  Exclui `statement_type = 'SCRIPT'` para evitar dupla contagem entre o job-pai multi-statement
+  e seus sub-jobs filhos (ex.: CREATE_MODEL / SELECT dentro de scripts BQML).
 #}
 
 SELECT
@@ -23,5 +25,6 @@ SELECT
 FROM `region-us`.INFORMATION_SCHEMA.JOBS_BY_PROJECT
 WHERE creation_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)
   AND state = "DONE"
+  AND COALESCE(statement_type, "") != "SCRIPT"
 GROUP BY 1, 2, 3, 4
 ORDER BY data_execucao DESC, total_mib_faturados DESC

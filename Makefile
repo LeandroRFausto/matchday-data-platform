@@ -86,6 +86,17 @@ tf-plan:
 tf-apply:
 	cd infra/terraform && terraform apply
 
+## Fase 7: Frente Financeira & CDC Efêmero (Cloud SQL PostgreSQL 16 -> Datastream -> BigQuery)
+## Uso: make tf-cdc-off desliga Cloud SQL + Datastream mantendo raw_cdc e gold no BigQuery a R$ 0,00/h
+tf-cdc-off:
+	cd infra/terraform && terraform apply -auto-approve -var="enable_cdc_stack=false" -var="enable_datastream_stream=false"
+
+cdc-init-seed:
+	uv run python -m ingestion.cdc.simulate_erp_transactions --project-id $(PROJECT_ID) --host $(PG_HOST) --mode init-and-seed
+
+cdc-events:
+	uv run python -m ingestion.cdc.simulate_erp_transactions --project-id $(PROJECT_ID) --host $(PG_HOST) --mode cdc-events
+
 ## Secret Manager: salva a API Key da football-data.org sem expor em arquivos/Git
 ## Uso: make secret-set-football-data (solicita a chave sem ecoar no terminal)
 secret-set-football-data:

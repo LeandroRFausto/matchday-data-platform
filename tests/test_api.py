@@ -90,6 +90,36 @@ class FakeServingRepository:
         m = self.get_match_occupancy(554764)
         return [m] if m else []
 
+    def get_club_financials(self, club_id: int) -> dict[str, Any] | None:
+        if club_id == 1783:
+            return {
+                "id_clube": 1783,
+                "nome_clube": "CR Flamengo",
+                "sigla": "FLA",
+                "faturas_ativas_cdc": 430,
+                "faturas_pagas_cdc": 360,
+                "faturas_pendentes_cdc": 30,
+                "faturas_atrasadas_cdc": 28,
+                "faturas_estornadas_cdc": 12,
+                "receita_socio_cobrada_brl": 54932.50,
+                "receita_socio_liquidada_brl": 46120.10,
+                "estornos_chargeback_brl": 1438.80,
+                "inadimplencia_socio_brl": 3512.00,
+                "a_receber_pendente_brl": 3861.60,
+                "taxa_inadimplencia_pct": 13.42,
+                "receita_patrocinio_prevista_brl": 78900000.00,
+                "receita_patrocinio_recebida_brl": 76800000.00,
+                "receita_bilheteria_matchday_brl": 14500.00,
+                "receita_bruta_consolidada_brl": 78969432.50,
+                "receita_liquida_realizada_brl": 76860620.10,
+                "ultima_captura_cdc_utc": "2026-12-29T12:30:00+00:00",
+            }
+        return None
+
+    def list_club_financials(self) -> list[dict[str, Any]]:
+        item = self.get_club_financials(1783)
+        return [item] if item else []
+
 
 app.dependency_overrides[get_repository] = lambda: FakeServingRepository()
 client = TestClient(app)
@@ -131,3 +161,18 @@ def test_athletes_filter_and_match_occupancy() -> None:
 
     r_match_404 = client.get("/v1/partidas/1/ocupacao")
     assert r_match_404.status_code == 404
+
+
+def test_club_financials_cdc_endpoints() -> None:
+    r_list = client.get("/v1/clubes/financeiro")
+    assert r_list.status_code == 200
+    assert len(r_list.json()) == 1
+    assert r_list.json()[0]["faturas_atrasadas_cdc"] == 28
+
+    r_ok = client.get("/v1/clubes/1783/financeiro")
+    assert r_ok.status_code == 200
+    assert r_ok.json()["sigla"] == "FLA"
+    assert r_ok.json()["receita_liquida_realizada_brl"] > 0
+
+    r_404 = client.get("/v1/clubes/9999/financeiro")
+    assert r_404.status_code == 404

@@ -163,10 +163,44 @@ def sync_gold_to_firestore(project_id: str) -> dict[str, int]:
         )
     n_matches = _write_collection_batch(db, "matchday_occupancy", matchday_grouped)
 
+    # 4. Fluxo de Caixa Consolidado por Clube RJ (Cloud SQL CDC + Bilheteria Streaming -> 4 docs)
+    financials_query = f"""
+        SELECT
+            id_clube,
+            nome_clube,
+            sigla,
+            faturas_ativas_cdc,
+            faturas_pagas_cdc,
+            faturas_pendentes_cdc,
+            faturas_atrasadas_cdc,
+            faturas_estornadas_cdc,
+            receita_socio_cobrada_brl,
+            receita_socio_liquidada_brl,
+            estornos_chargeback_brl,
+            inadimplencia_socio_brl,
+            a_receber_pendente_brl,
+            taxa_inadimplencia_pct,
+            receita_patrocinio_prevista_brl,
+            receita_patrocinio_recebida_brl,
+            receita_bilheteria_matchday_brl,
+            receita_bruta_consolidada_brl,
+            receita_liquida_realizada_brl,
+            ultima_captura_cdc_utc
+        FROM `{project_id}.gold.fct_fluxo_caixa_clubes_rj`
+        ORDER BY receita_liquida_realizada_brl DESC
+    """
+    financials_docs: dict[str, dict[str, Any]] = {}
+    for row in bq.query(financials_query, job_config=job_cfg).result():
+        data = _serialize_row(row)
+        data["synced_at_utc"] = synced_at
+        financials_docs[str(data["id_clube"])] = data
+    n_financials = _write_collection_batch(db, "club_financials", financials_docs)
+
     summary = {
         "rj_clubs_standings": n_clubs,
         "athletes_stats": n_athletes,
         "matchday_occupancy": n_matches,
+        "club_financials": n_financials,
     }
     print(f"[FIRESTORE SYNC OK] Coleções atualizadas em `{project_id}`: {summary}")
     return summary

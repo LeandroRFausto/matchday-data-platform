@@ -13,6 +13,7 @@ output "buckets" {
 output "bigquery_datasets" {
   value = [
     google_bigquery_dataset.raw.dataset_id,
+    google_bigquery_dataset.raw_cdc.dataset_id,
     google_bigquery_dataset.silver.dataset_id,
     google_bigquery_dataset.gold.dataset_id,
     google_bigquery_dataset.ml.dataset_id,

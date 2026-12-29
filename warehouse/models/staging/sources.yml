@@ -26,3 +26,13 @@ sources:
         description: "Cadastro CRM de sócios-torcedores dos 4 grandes do RJ com PII sintético (CPF/e-mail) para LGPD."
       - name: bilheteria_eventos
         description: "Eventos streaming de compra, check-in em catraca e cancelamento nos clássicos cariocas via Pub/Sub."
+
+  - name: matchday_raw_cdc
+    description: "Camada Raw CDC replicada em quase tempo real do Cloud SQL PostgreSQL 16 (ERP Financeiro) via Google Cloud Datastream (WAL pgoutput -> BigQuery Merge)."
+    database: "{{ env_var('GCP_PROJECT_ID', 'matchday-data-platform-dev') }}"
+    schema: raw_cdc
+    tables:
+      - name: public_faturas_socio_torcedor
+        description: "Faturas recorrentes de sócio-torcedor dos 4 grandes do RJ replicadas via Datastream CDC (UPSERT + DELETE nativos por PK id_fatura)."
+      - name: public_receitas_patrocinio_licenciamento
+        description: "Parcelas comerciais de patrocínio máster, fornecedor esportivo, direitos de TV e licenciamento dos 4 grandes do RJ replicadas via Datastream CDC."
